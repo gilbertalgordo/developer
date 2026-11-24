@@ -1,0 +1,1580 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.ai.tvboard">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Required for Android TV, Projectors, and Pointer Remotes -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.faketouch" android:required="false" />
+
+    <application
+        android:allowBackup="true"
+        android:label="AI TV &amp; Projector Board"
+        android:supportsRtl="true">
+
+        <service
+            android:name=".TvAiInputMethodService"
+            android:exported="true"
+            android:label="AI TV &amp; Projector Keyboard"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
+    </application>
+</manifest>
+
+
+
+<?xml version="1.0" encoding="utf-8"?>
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype
+        android:imeSubtypeLocale="en_US"
+        android:imeSubtypeMode="keyboard"
+        android:label="English (US) - AI Hybrid" />
+</input-method>
+
+
+
+dependencies {
+    // Jetpack Compose & TV Focus Support
+    implementation("androidx.compose.ui:ui:1.7.5")
+    implementation("androidx.compose.foundation:foundation:1.7.5")
+    implementation("androidx.tv:tv-material:1.0.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.savedstate:savedstate-ktx:1.2.1")
+
+    // Offline On-Device LLM (MediaPipe Tasks GenAI)
+    implementation("com.google.mediapipe:tasks-genai:0.10.20")
+
+    // Online AI (Gemini SDK)
+    implementation("com.google.ai.client.generativeai:generativeai:0.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+}
+
+
+
+package com.ai.tvboard.ai
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import com.google.ai.client.generativeai.GenerativeModel
+import com.google.mediapipe.tasks.genai.llminference.LlmInference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+class HybridAiEngine(
+    private val context: Context,
+    private val geminiApiKey: String
+) {
+    private var localLlm: LlmInference? = null
+    private val cloudModel = GenerativeModel(
+        modelName = "gemini-2.5-flash",
+        apiKey = geminiApiKey
+    )
+
+    init {
+        initOfflineModel()
+    }
+
+    private fun initOfflineModel() {
+        val modelFile = File(context.filesDir, "gemma-2b-it-int4.bin")
+        if (modelFile.exists()) {
+            val options = LlmInference.LlmInferenceOptions.builder()
+                .setModelPath(modelFile.absolutePath)
+                .setMaxTokens(64)
+                .setTemperature(0.2f)
+                .build()
+            localLlm = LlmInference.createFromOptions(context, options)
+        }
+    }
+
+    fun isOnline(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork ?: return false
+        val capabilities = cm.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    /**
+     * Generates 3 short predictive completions or contextual rewrites.
+     * Automatically switches between Cloud AI and On-Device Offline AI.
+     */
+    suspend fun getSmartSuggestions(currentText: String): Pair<Boolean, List<String>> =
+        withContext(Dispatchers.IO) {
+            if (currentText.isBlank()) return@withContext Pair(isOnline(), emptyList())
+
+            val prompt = """
+                You are a TV/Projector keyboard autocomplete engine.
+                Given the partial input: "$currentText"
+                Return ONLY 3 short next-word or phrase completions separated by |.
+                No explanations.
+            """.trimIndent()
+
+            val online = isOnline()
+            val rawOutput = try {
+                if (online) {
+                    cloudModel.generateContent(prompt).text ?: ""
+                } else {
+                    localLlm?.generateResponse(prompt) ?: fallbackOfflineTrie(currentText)
+                }
+            } catch (e: Exception) {
+                localLlm?.generateResponse(prompt) ?: fallbackOfflineTrie(currentText)
+            }
+
+            val suggestions = rawOutput.split("|")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .take(3)
+
+            Pair(online, suggestions)
+        }
+
+    private fun fallbackOfflineTrie(input: String): String {
+        val commonTvQueries = listOf("YouTube", "Netflix", "HDMI 1", "Settings", "4K HDR", "Movies")
+        return commonTvQueries
+            .filter { it.startsWith(input.trim(), ignoreCase = true) }
+            .joinToString("|")
+            .ifEmpty { "the|and|to" }
+    }
+
+    fun close() {
+        localLlm?.close()
+    }
+}
+
+
+
+package com.ai.tvboard
+
+import android.inputmethodservice.InputMethodService
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.*
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.ai.tvboard.ai.HybridAiEngine
+import com.ai.tvboard.ui.AdaptiveProjectionKeyboard
+import kotlinx.coroutines.*
+
+class TvAiInputMethodService : InputMethodService(),
+    LifecycleOwner, SavedStateRegistryOwner {
+
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateRegistryController = SavedStateRegistryController.create(this)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private lateinit var aiEngine: HybridAiEngine
+    private var currentBuffer by mutableStateOf("")
+    private var aiSuggestions by mutableStateOf<List<String>>(emptyList())
+    private var isOnlineMode by mutableStateOf(false)
+    private var highContrastProjection by mutableStateOf(true)
+    private var debounceJob: Job? = null
+
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val savedStateRegistry: SavedStateRegistry
+        get() = savedStateRegistryController.savedStateRegistry
+
+    override fun onCreate() {
+        super.onCreate()
+        savedStateRegistryController.performRestore(null)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        aiEngine = HybridAiEngine(this, geminiApiKey = "YOUR_GEMINI_API_KEY")
+    }
+
+    override fun onCreateInputView(): View {
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+
+        val decorView = window?.window?.decorView
+        decorView?.let {
+            it.setViewTreeLifecycleOwner(this)
+            it.setViewTreeSavedStateRegistryOwner(this)
+        }
+
+        return ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@TvAiInputMethodService)
+            setViewTreeSavedStateRegistryOwner(this@TvAiInputMethodService)
+            setContent {
+                AdaptiveProjectionKeyboard(
+                    isOnline = isOnlineMode,
+                    suggestions = aiSuggestions,
+                    highContrastMode = highContrastProjection,
+                    onToggleContrast = { highContrastProjection = !highContrastProjection },
+                    onKeyInput = { char -> handleTextCommit(char) },
+                    onBackspace = { handleBackspace() },
+                    onSpace = { handleTextCommit(" ") },
+                    onEnter = { sendDefaultEditorAction(true) },
+                    onSuggestionSelected = { suggestion ->
+                        handleTextCommit("$suggestion ")
+                    }
+                )
+            }
+        }
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        val extracted = currentInputConnection?.getTextBeforeCursor(100, 0)?.toString() ?: ""
+        currentBuffer = extracted
+        triggerActiveAi(extracted)
+    }
+
+    // Never force full-screen extract mode so the TV/Projector background stays visible
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
+    private fun handleTextCommit(text: String) {
+        currentInputConnection?.commitText(text, 1)
+        currentBuffer += text
+        triggerActiveAi(currentBuffer)
+    }
+
+    private fun handleBackspace() {
+        currentInputConnection?.deleteSurroundingText(1, 0)
+        if (currentBuffer.isNotEmpty()) {
+            currentBuffer = currentBuffer.dropLast(1)
+        }
+        triggerActiveAi(currentBuffer)
+    }
+
+    private fun triggerActiveAi(text: String) {
+        debounceJob?.cancel()
+        debounceJob = serviceScope.launch {
+            delay(250) // Debounce fast D-pad/remote typing
+            val (online, results) = aiEngine.getSmartSuggestions(text)
+            isOnlineMode = online
+            aiSuggestions = results
+        }
+    }
+
+    // Pass physical Bluetooth keyboard / remote number pad keys directly to target app
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event != null && event.unicodeChar != 0) {
+            handleTextCommit(event.unicodeChar.toChar().toString())
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onDestroy() {
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        serviceScope.cancel()
+        aiEngine.close()
+        super.onDestroy()
+    }
+}
+
+
+
+package com.ai.tvboard.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+fun AdaptiveProjectionKeyboard(
+    isOnline: Boolean,
+    suggestions: List<String>,
+    highContrastMode: Boolean,
+    onToggleContrast: () -> Unit,
+    onKeyInput: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onSpace: () -> Unit,
+    onEnter: () -> Unit,
+    onSuggestionSelected: (String) -> Unit
+) {
+    val rows = remember {
+        listOf(
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
+            listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"),
+            listOf("A", "S", "D", "F", "G", "H", "J", "K", "L", "@"),
+            listOf("Z", "X", "C", "V", "B", "N", "M", ".", "-", "_")
+        )
+    }
+
+    val initialFocusRequester = remember { FocusRequester() }
+
+    // Surface-adaptive palette: Pure pitch black + neon cyan/amber for projectors; translucent slate for OLED TVs
+    val containerBg = if (highContrastMode) Color(0xF5000000) else Color(0xCC12161F)
+    val accentColor = if (isOnline) Color(0xFF00E5FF) else Color(0xFFFFB300)
+
+    LaunchedEffect(Unit) {
+        runCatching { initialFocusRequester.requestFocus() }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(containerBg)
+            .border(1.dp, accentColor.copy(alpha = 0.4f))
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Top HUD Bar: AI Status + Predictive Chips + Surface Contrast Switch
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Active AI Mode Badge
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .background(accentColor.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                    .border(1.dp, accentColor, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (isOnline) "● AI ONLINE (GEMINI)" else "● AI OFFLINE (LOCAL)",
+                    color = accentColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            // AI Suggestion Chips
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                suggestions.forEach { word ->
+                    TvKeyCap(
+                        label = word,
+                        accentColor = accentColor,
+                        highContrast = highContrastMode,
+                        modifier = Modifier.height(38.dp),
+                        onActivate = { onSuggestionSelected(word) }
+                    )
+                }
+            }
+
+            // Projector Surface Contrast Toggle
+            TvKeyCap(
+                label = if (highContrastMode) "SURFACE: PROJECTOR" else "SURFACE: TV",
+                accentColor = accentColor,
+                highContrast = highContrastMode,
+                modifier = Modifier.height(38.dp),
+                onActivate = onToggleContrast
+            )
+        }
+
+        // Main Character Grid (D-Pad + Air-Mouse + Touch compatible)
+        rows.forEachIndexed { rIndex, row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                row.forEachIndexed { cIndex, keyLabel ->
+                    val mod = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .then(
+                            if (rIndex == 1 && cIndex == 0) Modifier.focusRequester(initialFocusRequester)
+                            else Modifier
+                        )
+
+                    TvKeyCap(
+                        label = keyLabel,
+                        accentColor = accentColor,
+                        highContrast = highContrastMode,
+                        modifier = mod,
+                        onActivate = { onKeyInput(keyLabel.lowercase()) }
+                    )
+                }
+            }
+        }
+
+        // Bottom Action Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TvKeyCap(
+                label = "SPACE",
+                accentColor = accentColor,
+                highContrast = highContrastMode,
+                modifier = Modifier.weight(3f).height(48.dp),
+                onActivate = onSpace
+            )
+            TvKeyCap(
+                label = "⌫ DEL",
+                accentColor = accentColor,
+                highContrast = highContrastMode,
+                modifier = Modifier.weight(1.5f).height(48.dp),
+                onActivate = onBackspace
+            )
+            TvKeyCap(
+                label = "DONE ↵",
+                accentColor = accentColor,
+                highContrast = highContrastMode,
+                modifier = Modifier.weight(1.5f).height(48.dp),
+                onActivate = onEnter
+            )
+        }
+    }
+}
+
+@Composable
+private fun TvKeyCap(
+    label: String,
+    accentColor: Color,
+    highContrast: Boolean,
+    modifier: Modifier = Modifier,
+    onActivate: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val scale by animateFloatAsState(if (isFocused) 1.08f else 1.0f, label = "scale")
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            isFocused -> accentColor
+            highContrast -> Color(0xFF1A1A1A)
+            else -> Color(0xFF262D3D)
+        },
+        label = "bg"
+    )
+    val textColor = if (isFocused) Color.Black else Color.White
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .scale(scale)
+            .background(bgColor, RoundedCornerShape(8.dp))
+            .border(
+                width = if (isFocused) 2.dp else 1.dp,
+                color = if (isFocused) Color.White else Color.White.copy(alpha = 0.2f),
+                shape = RoundedCornerShape(8.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .clickable { onActivate() } // Supports Air-Mouse, Pointer Remotes, and Touch
+            .onKeyEvent { event ->
+                if (event.type == KeyEventType.KeyUp &&
+                    (event.key == Key.DirectionCenter || event.key == Key.Enter)
+                ) {
+                    onActivate()
+                    true
+                } else {
+                    false
+                }
+            }
+            .padding(horizontal = 10.dp)
+    ) {
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = 16.sp,
+            fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.SemiBold
+        )
+    }
+}
+
+
+
+adb shell ime enable com.ai.tvboard/.TvAiInputMethodService
+adb shell ime set com.ai.tvboard/.TvAiInputMethodService
+
+
+
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.ai.tvboard">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- Compatible with TV, Projectors, Gamepads, Air-Mice, and Touch Walls -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.faketouch" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+
+    <application
+        android:allowBackup="true"
+        android:label="AI TV &amp; Projector Board Pro"
+        android:supportsRtl="true">
+
+        <service
+            android:name=".TvAiInputMethodService"
+            android:exported="true"
+            android:label="AI TV &amp; Projector Keyboard Pro"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
+    </application>
+</manifest>
+
+
+
+dependencies {
+    // Compose & TV Focus Engine
+    implementation("androidx.compose.ui:ui:1.7.5")
+    implementation("androidx.compose.foundation:foundation:1.7.5")
+    implementation("androidx.tv:tv-material:1.0.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.savedstate:savedstate-ktx:1.2.1")
+
+    // Offline On-Device LLM + Audio Inference (MediaPipe Tasks)
+    implementation("com.google.mediapipe:tasks-genai:0.10.20")
+    implementation("com.google.mediapipe:tasks-audio:0.10.14")
+
+    // Online AI (Gemini 2.5 Flash)
+    implementation("com.google.ai.client.generativeai:generativeai:0.9.0")
+
+    // CameraX for Projector Surface Ambient Luminance & Wall-Tint Detection
+    implementation("androidx.camera:camera-core:1.4.0")
+    implementation("androidx.camera:camera-camera2:1.4.0")
+    implementation("androidx.camera:camera-lifecycle:1.4.0")
+
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+}
+
+
+
+package com.ai.tvboard.surface
+
+import android.content.Context
+import android.graphics.Color
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import java.util.concurrent.Executors
+
+data class SurfaceProfile(
+    val modeName: String,
+    val backgroundColor: androidx.compose.ui.graphics.Color,
+    val keyFillColor: androidx.compose.ui.graphics.Color,
+    val primaryTextColor: androidx.compose.ui.graphics.Color,
+    val accentOnline: androidx.compose.ui.graphics.Color,
+    val accentOffline: androidx.compose.ui.graphics.Color,
+    val borderThicknessDp: Float
+)
+
+object SurfaceProfiles {
+    val OLED_DARK = SurfaceProfile(
+        modeName = "OLED / TV",
+        backgroundColor = androidx.compose.ui.graphics.Color(0xD90E131D),
+        keyFillColor = androidx.compose.ui.graphics.Color(0xFF1E2638),
+        primaryTextColor = androidx.compose.ui.graphics.Color.White,
+        accentOnline = androidx.compose.ui.graphics.Color(0xFF00E5FF),
+        accentOffline = androidx.compose.ui.graphics.Color(0xFFFFB300),
+        borderThicknessDp = 1f
+    )
+
+    // Pitch-black light trap + high-lumen neon strokes for washed-out projector walls
+    val PROJECTOR_HIGH_CONTRAST = SurfaceProfile(
+        modeName = "PROJECTOR MAX",
+        backgroundColor = androidx.compose.ui.graphics.Color(0xFA000000),
+        keyFillColor = androidx.compose.ui.graphics.Color(0xFF111111),
+        primaryTextColor = androidx.compose.ui.graphics.Color(0xFFFFFF00), // High-visibility yellow
+        accentOnline = androidx.compose.ui.graphics.Color(0xFF00FF66),
+        accentOffline = androidx.compose.ui.graphics.Color(0xFFFF3D00),
+        borderThicknessDp = 2f
+    )
+
+    // Daylight / Bright Ambient Room (inverted bright-wall glare compensation)
+    val DAYLIGHT_WALL = SurfaceProfile(
+        modeName = "DAYLIGHT WALL",
+        backgroundColor = androidx.compose.ui.graphics.Color(0xF5F4F6F9),
+        keyFillColor = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+        primaryTextColor = androidx.compose.ui.graphics.Color(0xFF0A0E17),
+        accentOnline = androidx.compose.ui.graphics.Color(0xFF0055FF),
+        accentOffline = androidx.compose.ui.graphics.Color(0xFFD50000),
+        borderThicknessDp = 2f
+    )
+}
+
+class SurfaceCalibrator(private val context: Context) {
+    private val executor = Executors.newSingleThreadExecutor()
+
+    fun calibrateOnce(
+        lifecycleOwner: LifecycleOwner,
+        onProfileDetected: (SurfaceProfile) -> Unit
+    ) {
+        val providerFuture = ProcessCameraProvider.getInstance(context)
+        providerFuture.addListener({
+            val cameraProvider = runCatching { providerFuture.get() }.getOrNull() ?: return@addListener
+            val analysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+
+            analysis.setAnalyzer(executor) { image: ImageProxy ->
+                val luma = computeAverageLuma(image)
+                image.close()
+
+                val profile = when {
+                    luma > 175 -> SurfaceProfiles.DAYLIGHT_WALL
+                    luma < 75 -> SurfaceProfiles.PROJECTOR_HIGH_CONTRAST
+                    else -> SurfaceProfiles.OLED_DARK
+                }
+
+                ContextCompat.getMainExecutor(context).execute {
+                    cameraProvider.unbindAll()
+                    onProfileDetected(profile)
+                }
+            }
+
+            runCatching {
+                cameraProvider.unbindAll()
+                cameraProvider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    analysis
+                )
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    private fun computeAverageLuma(image: ImageProxy): Int {
+        val buffer = image.planes[0].buffer
+        val data = ByteArray(buffer.remaining())
+        buffer.get(data)
+        var sum = 0L
+        for (byte in data) {
+            sum += (byte.toInt() and 0xFF)
+        }
+        return if (data.isNotEmpty()) (sum / data.size).toInt() else 100
+    }
+}
+
+
+
+package com.ai.tvboard.ai
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import com.google.ai.client.generativeai.GenerativeModel
+import com.google.mediapipe.tasks.genai.llminference.LlmInference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+sealed class AiActionResult {
+    data class Suggestions(val isOnline: Boolean, val chips: List<String>) : AiActionResult()
+    data class Rewrite(val isOnline: Boolean, val replacementText: String) : AiActionResult()
+}
+
+class HybridAiEngine(
+    private val context: Context,
+    geminiApiKey: String
+) {
+    private var localLlm: LlmInference? = null
+    private val cloudModel = GenerativeModel(
+        modelName = "gemini-2.5-flash",
+        apiKey = geminiApiKey
+    )
+
+    init {
+        initOfflineGemma()
+    }
+
+    private fun initOfflineGemma() {
+        val modelFile = File(context.filesDir, "gemma-2b-it-int4.bin")
+        if (modelFile.exists()) {
+            val options = LlmInference.LlmInferenceOptions.builder()
+                .setModelPath(modelFile.absolutePath)
+                .setMaxTokens(96)
+                .setTemperature(0.25f)
+                .build()
+            localLlm = runCatching { LlmInference.createFromOptions(context, options) }.getOrNull()
+        }
+    }
+
+    fun isOnline(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    suspend fun processInput(buffer: String): AiActionResult = withContext(Dispatchers.IO) {
+        val online = isOnline()
+        val trimmed = buffer.trim()
+        if (trimmed.isEmpty()) {
+            return@withContext AiActionResult.Suggestions(
+                online,
+                listOf("YouTube", "Netflix", "4K HDR Movies")
+            )
+        }
+
+        // Check for inline AI slash commands (e.g., "hello wrld /fix" or "watch movie /es")
+        if (trimmed.endsWith("/fix") || trimmed.endsWith("/clean")) {
+            val rawText = trimmed.removeSuffix("/fix").removeSuffix("/clean").trim()
+            val prompt = "Fix spelling and grammar only. Return the corrected text with no quotes or notes: $rawText"
+            val rewritten = executeInference(online, prompt) ?: rawText
+            return@withContext AiActionResult.Rewrite(online, rewritten.trim())
+        }
+
+        if (trimmed.endsWith("/es")) {
+            val rawText = trimmed.removeSuffix("/es").trim()
+            val prompt = "Translate to Spanish. Return ONLY the translation: $rawText"
+            val translated = executeInference(online, prompt) ?: rawText
+            return@withContext AiActionResult.Rewrite(online, translated.trim())
+        }
+
+        // Standard predictive next-token suggestions
+        val prompt = """
+            TV & Projector keyboard autocomplete.
+            Input: "$trimmed"
+            Output ONLY 3 concise next words or search completions separated by |.
+        """.trimIndent()
+
+        val raw = executeInference(online, prompt) ?: offlineHeuristic(trimmed)
+        val chips = raw.split("|")
+            .map { it.trim().removePrefix("-").trim() }
+            .filter { it.isNotEmpty() && it.length <= 24 }
+            .take(3)
+
+        AiActionResult.Suggestions(online, chips)
+    }
+
+    private suspend fun executeInference(online: Boolean, prompt: String): String? {
+        return try {
+            if (online) {
+                cloudModel.generateContent(prompt).text
+            } else {
+                localLlm?.generateResponse(prompt)
+            }
+        } catch (_: Exception) {
+            // Seamless failover from Cloud to On-Device Gemma
+            runCatching { localLlm?.generateResponse(prompt) }.getOrNull()
+        }
+    }
+
+    private fun offlineHeuristic(input: String): String {
+        val dictionary = listOf(
+            "YouTube 4K", "Netflix", "Prime Video", "HDMI 1", "HDMI 2",
+            "Bluetooth Audio", "Keystone Correction", "Brightness", "Settings", "Ambient Mode"
+        )
+        return dictionary
+            .filter { it.contains(input, ignoreCase = true) }
+            .take(3)
+            .joinToString("|")
+            .ifEmpty { "the|and|for" }
+    }
+
+    fun close() {
+        localLlm?.close()
+    }
+}
+
+
+
+package com.ai.tvboard.voice
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import java.util.Locale
+
+class TvVoiceTranscriber(
+    private val context: Context,
+    private val onPartialResult: (String) -> Unit,
+    private val onFinalResult: (String) -> Unit,
+    private val onStateChanged: (Boolean) -> Unit
+) {
+    private var speechRecognizer: SpeechRecognizer? = null
+
+    fun startListening(preferOffline: Boolean) {
+        stopListening()
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) return
+
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
+            setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = onStateChanged(true)
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() = onStateChanged(false)
+                override fun onError(error: Int) = onStateChanged(false)
+
+                override fun onResults(results: Bundle?) {
+                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = matches?.firstOrNull().orEmpty()
+                    if (text.isNotEmpty()) onFinalResult(text)
+                    onStateChanged(false)
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = matches?.firstOrNull().orEmpty()
+                    if (text.isNotEmpty()) onPartialResult(text)
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+        }
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
+        }
+
+        speechRecognizer?.startListening(intent)
+    }
+
+    fun stopListening() {
+        speechRecognizer?.stopListening()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        onStateChanged(false)
+    }
+}
+
+
+
+package com.ai.tvboard
+
+import android.inputmethodservice.InputMethodService
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.*
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.ai.tvboard.ai.AiActionResult
+import com.ai.tvboard.ai.HybridAiEngine
+import com.ai.tvboard.surface.SurfaceCalibrator
+import com.ai.tvboard.surface.SurfaceProfile
+import com.ai.tvboard.surface.SurfaceProfiles
+import com.ai.tvboard.ui.AdvancedProjectionKeyboard
+import com.ai.tvboard.voice.TvVoiceTranscriber
+import kotlinx.coroutines.*
+
+class TvAiInputMethodService : InputMethodService(),
+    LifecycleOwner, SavedStateRegistryOwner {
+
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateRegistryController = SavedStateRegistryController.create(this)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private lateinit var aiEngine: HybridAiEngine
+    private lateinit var surfaceCalibrator: SurfaceCalibrator
+    private lateinit var voiceTranscriber: TvVoiceTranscriber
+
+    private var currentBuffer by mutableStateOf("")
+    private var aiSuggestions by mutableStateOf<List<String>>(emptyList())
+    private var isOnlineMode by mutableStateOf(false)
+    private var isListeningVoice by mutableStateOf(false)
+    private var activeSurfaceProfile by mutableStateOf(SurfaceProfiles.PROJECTOR_HIGH_CONTRAST)
+    private var debounceJob: Job? = null
+
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val savedStateRegistry: SavedStateRegistry
+        get() = savedStateRegistryController.savedStateRegistry
+
+    override fun onCreate() {
+        super.onCreate()
+        savedStateRegistryController.performRestore(null)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+
+        aiEngine = HybridAiEngine(this, geminiApiKey = "YOUR_GEMINI_API_KEY")
+        surfaceCalibrator = SurfaceCalibrator(this)
+        voiceTranscriber = TvVoiceTranscriber(
+            context = this,
+            onPartialResult = { /* Optional live preview */ },
+            onFinalResult = { spokenText -> handleTextCommit("$spokenText ") },
+            onStateChanged = { listening -> isListeningVoice = listening }
+        )
+    }
+
+    override fun onCreateInputView(): View {
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+
+        window?.window?.decorView?.let {
+            it.setViewTreeLifecycleOwner(this)
+            it.setViewTreeSavedStateRegistryOwner(this)
+        }
+
+        return ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@TvAiInputMethodService)
+            setViewTreeSavedStateRegistryOwner(this@TvAiInputMethodService)
+            setContent {
+                AdvancedProjectionKeyboard(
+                    isOnline = isOnlineMode,
+                    isListeningVoice = isListeningVoice,
+                    suggestions = aiSuggestions,
+                    surfaceProfile = activeSurfaceProfile,
+                    onCycleSurface = { cycleSurfaceProfile() },
+                    onAutoCalibrateSurface = {
+                        surfaceCalibrator.calibrateOnce(this@TvAiInputMethodService) { detected ->
+                            activeSurfaceProfile = detected
+                        }
+                    },
+                    onToggleVoice = {
+                        if (isListeningVoice) voiceTranscriber.stopListening()
+                        else voiceTranscriber.startListening(preferOffline = !isOnlineMode)
+                    },
+                    onAiFixCommand = { handleTextCommit(" /fix") },
+                    onKeyInput = { char -> handleTextCommit(char) },
+                    onBackspace = { handleBackspace() },
+                    onSpace = { handleTextCommit(" ") },
+                    onEnter = { sendDefaultEditorAction(true) },
+                    onSuggestionSelected = { word -> handleTextCommit("$word ") }
+                )
+            }
+        }
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        val existing = currentInputConnection?.getTextBeforeCursor(150, 0)?.toString() ?: ""
+        currentBuffer = existing
+        triggerActiveAi(existing)
+    }
+
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
+    private fun cycleSurfaceProfile() {
+        activeSurfaceProfile = when (activeSurfaceProfile) {
+            SurfaceProfiles.PROJECTOR_HIGH_CONTRAST -> SurfaceProfiles.OLED_DARK
+            SurfaceProfiles.OLED_DARK -> SurfaceProfiles.DAYLIGHT_WALL
+            else -> SurfaceProfiles.PROJECTOR_HIGH_CONTRAST
+        }
+    }
+
+    private fun handleTextCommit(text: String) {
+        currentInputConnection?.commitText(text, 1)
+        currentBuffer += text
+        triggerActiveAi(currentBuffer)
+    }
+
+    private fun handleBackspace() {
+        currentInputConnection?.deleteSurroundingText(1, 0)
+        if (currentBuffer.isNotEmpty()) {
+            currentBuffer = currentBuffer.dropLast(1)
+        }
+        triggerActiveAi(currentBuffer)
+    }
+
+    private fun replaceEntireInput(newText: String) {
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(500, 0)?.length ?: 0
+        val after = ic.getTextAfterCursor(500, 0)?.length ?: 0
+        ic.deleteSurroundingText(before, after)
+        ic.commitText(newText, 1)
+        currentBuffer = newText
+    }
+
+    private fun triggerActiveAi(text: String) {
+        debounceJob?.cancel()
+        debounceJob = serviceScope.launch {
+            delay(220)
+            when (val result = aiEngine.processInput(text)) {
+                is AiActionResult.Suggestions -> {
+                    isOnlineMode = result.isOnline
+                    aiSuggestions = result.chips
+                }
+                is AiActionResult.Rewrite -> {
+                    isOnlineMode = result.isOnline
+                    replaceEntireInput(result.replacementText)
+                    aiSuggestions = listOf("Done", "Undo")
+                }
+            }
+        }
+    }
+
+    // Hardware Remote, Gamepad & Bluetooth Keyboard Shortcuts
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                handleBackspace()
+                return true
+            }
+            KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                handleTextCommit(" ")
+                return true
+            }
+            KeyEvent.KEYCODE_VOICE_ASSIST, KeyEvent.KEYCODE_SEARCH -> {
+                if (!isListeningVoice) voiceTranscriber.startListening(!isOnlineMode)
+                return true
+            }
+        }
+        if (event != null && event.unicodeChar != 0) {
+            handleTextCommit(event.unicodeChar.toChar().toString())
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onDestroy() {
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        voiceTranscriber.stopListening()
+        serviceScope.cancel()
+        aiEngine.close()
+        super.onDestroy()
+    }
+}
+
+
+
+package com.ai.tvboard.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ai.tvboard.surface.SurfaceProfile
+
+@Composable
+fun AdvancedProjectionKeyboard(
+    isOnline: Boolean,
+    isListeningVoice: Boolean,
+    suggestions: List<String>,
+    surfaceProfile: SurfaceProfile,
+    onCycleSurface: () -> Unit,
+    onAutoCalibrateSurface: () -> Unit,
+    onToggleVoice: () -> Unit,
+    onAiFixCommand: () -> Unit,
+    onKeyInput: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onSpace: () -> Unit,
+    onEnter: () -> Unit,
+    onSuggestionSelected: (String) -> Unit
+) {
+    var isShifted by remember { mutableStateOf(false) }
+    var isSymbolLayer by remember { mutableStateOf(false) }
+
+    val alphaRows = remember {
+        listOf(
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
+            listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
+            listOf("a", "s", "d", "f", "g", "h", "j", "k", "l", "@"),
+            listOf("z", "x", "c", "v", "b", "n", "m", ".", "-", "_")
+        )
+    }
+
+    val symbolRows = remember {
+        listOf(
+            listOf("!", "@", "#", "$", "%", "^", "&", "*", "(", ")"),
+            listOf("~", "`", "|", "\\", "{", "}", "[", "]", "<", ">"),
+            listOf(":", ";", "\"", "'", "?", "/", "+", "=", "€", "£"),
+            listOf("www.", ".com", ".org", ".net", "https://", "192.168.", ":8080", "HDMI", "4K", "AI")
+        )
+    }
+
+    val activeRows = if (isSymbolLayer) symbolRows else alphaRows
+    val accent = if (isOnline) surfaceProfile.accentOnline else surfaceProfile.accentOffline
+    val initialFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { initialFocus.requestFocus() }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(surfaceProfile.backgroundColor)
+            .border(surfaceProfile.borderThicknessDp.dp, accent.copy(alpha = 0.6f))
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // HUD Telemetry & Control Strip
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            // AI Engine Status Pill
+            Box(
+                modifier = Modifier
+                    .background(accent.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
+                    .border(1.dp, accent, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = if (isOnline) "● GEMINI ONLINE" else "● GEMMA OFFLINE",
+                    color = accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
+            // Dynamic AI Predictive Chips
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                suggestions.forEach { suggestion ->
+                    ProKeyCap(
+                        label = suggestion,
+                        profile = surfaceProfile,
+                        accentColor = accent,
+                        modifier = Modifier.height(38.dp),
+                        onActivate = { onSuggestionSelected(suggestion) }
+                    )
+                }
+            }
+
+            // Surface Adaptation Controls
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ProKeyCap(
+                    label = surfaceProfile.modeName,
+                    profile = surfaceProfile,
+                    accentColor = accent,
+                    modifier = Modifier.height(38.dp),
+                    onActivate = onCycleSurface
+                )
+                ProKeyCap(
+                    label = "AUTO-WALL",
+                    profile = surfaceProfile,
+                    accentColor = accent,
+                    modifier = Modifier.height(38.dp),
+                    onActivate = onAutoCalibrateSurface
+                )
+            }
+        }
+
+        // Main Adaptive Key Matrix
+        activeRows.forEachIndexed { rIndex, row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                row.forEachIndexed { cIndex, rawKey ->
+                    val displayKey = if (!isSymbolLayer && isShifted) rawKey.uppercase() else rawKey
+                    val mod = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .then(
+                            if (rIndex == 1 && cIndex == 0) Modifier.focusRequester(initialFocus)
+                            else Modifier
+                        )
+
+                    ProKeyCap(
+                        label = displayKey,
+                        profile = surfaceProfile,
+                        accentColor = accent,
+                        modifier = mod,
+                        onActivate = {
+                            onKeyInput(displayKey)
+                            if (isShifted) isShifted = false
+                        }
+                    )
+                }
+            }
+        }
+
+        // Bottom Command & Hardware Action Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ProKeyCap(
+                label = if (isShifted) "⇧ CAPS ON" else "⇧ SHIFT",
+                profile = surfaceProfile,
+                accentColor = accent,
+                isToggled = isShifted,
+                modifier = Modifier.weight(1.2f).height(48.dp),
+                onActivate = { isShifted = !isShifted }
+            )
+            ProKeyCap(
+                label = if (isSymbolLayer) "ABC" else "?123",
+                profile = surfaceProfile,
+                accentColor = accent,
+                isToggled = isSymbolLayer,
+                modifier = Modifier.weight(1.1f).height(48.dp),
+                onActivate = { isSymbolLayer = !isSymbolLayer }
+            )
+            ProKeyCap(
+                label = if (isListeningVoice) "🎙 LISTENING..." else "🎙 VOICE",
+                profile = surfaceProfile,
+                accentColor = if (isListeningVoice) Color.Red else accent,
+                isToggled = isListeningVoice,
+                modifier = Modifier.weight(1.4f).height(48.dp),
+                onActivate = onToggleVoice
+            )
+            ProKeyCap(
+                label = "SPACE",
+                profile = surfaceProfile,
+                accentColor = accent,
+                modifier = Modifier.weight(2.6f).height(48.dp),
+                onActivate = onSpace
+            )
+            ProKeyCap(
+                label = "✨ AI FIX",
+                profile = surfaceProfile,
+                accentColor = accent,
+                modifier = Modifier.weight(1.2f).height(48.dp),
+                onActivate = onAiFixCommand
+            )
+            ProKeyCap(
+                label = "⌫ DEL",
+                profile = surfaceProfile,
+                accentColor = accent,
+                modifier = Modifier.weight(1.2f).height(48.dp),
+                onActivate = onBackspace
+            )
+            ProKeyCap(
+                label = "DONE ↵",
+                profile = surfaceProfile,
+                accentColor = accent,
+                modifier = Modifier.weight(1.3f).height(48.dp),
+                onActivate = onEnter
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProKeyCap(
+    label: String,
+    profile: SurfaceProfile,
+    accentColor: Color,
+    isToggled: Boolean = false,
+    modifier: Modifier = Modifier,
+    onActivate: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val scale by animateFloatAsState(if (isFocused) 1.07f else 1.0f, label = "scale")
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            isFocused -> accentColor
+            isToggled -> accentColor.copy(alpha = 0.35f)
+            else -> profile.keyFillColor
+        },
+        label = "bg"
+    )
+    val textColor = if (isFocused) Color.Black else profile.primaryTextColor
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .scale(scale)
+            .background(bgColor, RoundedCornerShape(8.dp))
+            .border(
+                width = if (isFocused) 2.5.dp else profile.borderThicknessDp.dp,
+                color = if (isFocused) Color.White else accentColor.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(8.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .clickable { onActivate() }
+            .onKeyEvent { event ->
+                if (event.type == KeyEventType.KeyUp &&
+                    (event.key == Key.DirectionCenter || event.key == Key.Enter)
+                ) {
+                    onActivate()
+                    true
+                } else {
+                    false
+                }
+            }
+            .padding(horizontal = 8.dp)
+    ) {
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = 15.sp,
+            fontWeight = if (isFocused || isToggled) FontWeight.ExtraBold else FontWeight.Bold
+        )
+    }
+}
+
+
+
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="?attr/colorControlNormal">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M480,820q-27,0 -47.5,-20.5T412,752q0,-27 20.5,-47.5T480,684q27,0 47.5,20.5T548,752q0,27 -20.5,47.5T480,820ZM160,640q-33,0 -56.5,-23.5T80,560q0,-33 23.5,-56.5T160,480q33,0 56.5,23.5T240,560q0,33 -23.5,56.5T160,640ZM800,640q-33,0 -56.5,-23.5T720,560q0,-33 23.5,-56.5T800,480q33,0 56.5,23.5T880,560q0,33 -23.5,56.5T800,640ZM480,480q-33,0 -56.5,-23.5T400,400q0,-33 23.5,-56.5T480,320q33,0 56.5,23.5T560,400q0,33 -23.5,56.5T480,480ZM640,320q-33,0 -56.5,-23.5T560,240q0,-33 23.5,-56.5T640,160q33,0 56.5,23.5T720,240q0,33 -23.5,56.5T640,320ZM320,320q-33,0 -56.5,-23.5T240,240q0,-33 23.5,-56.5T320,160q33,0 56.5,23.5T400,240q0,33 -23.5,56.5T320,320Z"/>
+</vector>
+
+
+
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="?attr/colorControlNormal">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M480,620q50,0 85,-35t35,-85V220q0,-50 -35,-85t-85,-35q-50,0 -85,35t-35,85v280q0,50 35,85t85,35ZM480,80q88,0 150,62t62,150v280q0,88 -62,150T480,880q-88,0 -150,-62t-62,-150V220q0,-88 62,-150T480,80ZM480,720q66,0 113,-47t47,-113h60q0,94 -66,161t-154,67v60h-60v-60q-88,0 -154,-67T260,560h60q0,66 47,113t113,47Z"/>
+</vector>
+
+
+
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="?attr/colorControlNormal">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M480,616.92q57.15,0 97.35,-40.2q40.2,-40.2 40.2,-97.35q0,-57.15 -40.2,-97.35q-40.2,-40.2 -97.35,-40.2q-57.15,0 -97.35,40.2q-40.2,40.2 -40.2,97.35q0,57.15 40.2,97.35q40.2,40.2 97.35,40.2ZM480,720q-95,0 -161.5,-66.5T252,492q0,-95 66.5,-161.5T480,264q95,0 161.5,66.5T708,492q0,95 -66.5,161.5T480,720ZM760.62,880L660,779.38q-26.62,18.46 -56.92,28.84Q572.77,818.62 541,822.46V920h-122v-97.54q-32.62,-3.85 -62.69,-14.23q-30.08,-10.38 -57.69,-28.85L198.77,880L112,793.23l100.62,-100.62q-18.46,-26.62 -28.84,-56.92q-10.38,-30.31 -14.23,-62.08H72v-122h97.54q3.85,-32.62 14.23,-62.69q10.39,-30.08 28.85,-57.69L112,166.77L198.77,80l100.62,100.62q26.62,-18.46 56.92,-28.84q30.31,-10.38 62.08,-14.23V72h122v97.54q32.62,3.85 62.69,14.23q30.08,10.38 57.69,28.85L760.62,166.77L847.38,253.54l-100.62,100.62q18.46,26.62 28.84,56.92q10.38,30.31 14.23,62.08H888v122h-97.54q-3.85,32.62 -14.23,62.69q-10.39,30.08 -28.85,57.69L847.38,793.23L760.62,880ZM480,492Z"/>
+</vector>
+
+
+
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="?attr/colorControlNormal">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M480,880q-83,0 -156,-31.5T197,763q-54,-54 -85.5,-127T80,480q0,-83 31.5,-156T197,197q54,-54 127,-85.5T480,80q83,0 156,31.5T763,197q54,54 85.5,127T880,480q0,83 -31.5,156T763,763q-54,54 -127,85.5T480,880ZM420,812q-39,-10 -72,-31.5T286,729q-28,-32 -45,-69.5T222,580h118q11,40 33.5,71.5T420,812ZM738,580q-5,-53 -28,-89.5T648,434q31,-21 52.5,-48t31.5,-62q-22,15 -47,26.5T580,362q-47,-13 -97,-13t-97,13q-26,-8 -51.5,-19.5T236,324q10,35 31.5,62T312,434q-34,25 -57,61.5T222,580h118q4,-30 19,-54.5T402,486q7,0 14,-1.5t14,-1.5q14,0 20.5,1.5T465,486q15,24 30,48.5T514,580h118ZM628,812q47,-32 74,-79.5T738,580H620q-11,40 -33.5,71.5T540,812q39,-10 72,-31.5T628,812ZM480,424q18,0 30,-12t12,-30q0,-18 -12,-30t-30,-12q-18,0 -30,12t-12,30q0,18 12,30t30,12Z"/>
+</vector>
+
+
+
+package com.ai.tvboard.ui
+
+import android.content.Context
+import android.graphics.drawable.Drawable
+import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.DrawableCompat
+import com.ai.tvboard.R
+import com.ai.tvboard.surface.SurfaceProfile
+
+// Identifier keys for the keyboard
+enum class KeyboardIcon {
+    AI_MAGIC,
+    VOICE_MIC,
+    SURFACE_SETTINGS,
+    OFFLINE_STATUS
+}
+
+object UiIconMapper {
+
+    @DrawableRes
+    private fun getDrawableId(icon: KeyboardIcon): Int = when (icon) {
+        KeyboardIcon.AI_MAGIC -> R.drawable.ic_keyboard_ai_active
+        KeyboardIcon.VOICE_MIC -> R.drawable.ic_voice_search
+        KeyboardIcon.SURFACE_SETTINGS -> R.drawable.ic_settings_projection
+        KeyboardIcon.OFFLINE_STATUS -> R.drawable.ic_language_offline
+    }
+
+    /**
+     * Loads the drawable, mutates it, and applies the correct color
+     * based on the active surface profile.
+     */
+    fun getIconForCurrentSurface(
+        context: Context,
+        icon: KeyboardIcon,
+        profile: SurfaceProfile,
+        isFocused: Boolean = false
+    ): Drawable? {
+        val resourceId = getDrawableId(icon)
+        val originalDrawable = ContextCompat.getDrawable(context, resourceId) ?: return null
+
+        // Create a mutable wrapper so we can change the tint without affecting other instances
+        val wrappedDrawable = DrawableCompat.wrap(originalDrawable).mutate()
+
+        // Define the color: If focused, use primary text color (high contrast).
+        // Otherwise, use the profile's specified accent color (online or offline).
+        val targetColor = if (isFocused) {
+            profile.primaryTextColor
+        } else {
+            // Assuming logic exists externally to determine if AI is currently online
+            // For this example, we default to accentOnline
+            profile.accentOnline
+        }
+
+        // Convert Compose Color to Android Int color
+        val androidColor = android.graphics.color.Color.valueOf(
+            targetColor.red,
+            targetColor.green,
+            targetColor.blue,
+            targetColor.alpha
+        ).toArgb()
+
+        DrawableCompat.setTint(wrappedDrawable, androidColor)
+
+        return wrappedDrawable
+    }
+}
+
+
+
+package com.ai.tvboard.ui.components
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.ai.tvboard.surface.SurfaceProfile
+import com.ai.tvboard.ui.KeyboardIcon
+import com.ai.tvboard.ui.UiIconMapper
+import androidx.compose.foundation.Image
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
+
+@Composable
+fun TvIconButton(
+    icon: KeyboardIcon,
+    profile: SurfaceProfile,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    // External state to define if the AI engine is currently online
+    isAiOnline: Boolean = true
+) {
+    val context = LocalContext.current
+    var isFocused by remember { mutableStateOf(false) }
+
+    // Define animations for focus interaction
+    val scale by animateFloatAsState(if (isFocused) 1.1f else 1.0f, label = "button_scale")
+    val backgroundColor by animateColorAsState(
+        targetValue = if (isFocused) profile.accentOnline else Color.Transparent,
+        label = "button_background"
+    )
+
+    // Load and tint the icon based on current state and surface profile
+    val (iconDrawable, setIconDrawable) = remember<android.graphics.drawable.Drawable?, (android.graphics.drawable.Drawable?) -> Unit>(mutableStateOf(null))
+
+    LaunchedEffect(context, icon, profile, isFocused, isAiOnline) {
+        // This logic would ideally run in Dispatchers.IO for performance
+        val drawable = UiIconMapper.getIconForCurrentSurface(
+            context = context,
+            icon = icon,
+            profile = profile,
+            isFocused = isFocused
+        )
+        setIconDrawable(drawable)
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(48.dp) // Standard TV UI touch target size
+            .scale(scale)
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick)
+            .background(backgroundColor, RoundedCornerShape(8.dp))
+            // subtle border for non-focused state
+            .border(
+                width = 1.dp,
+                color = if (isFocused) Color.Transparent else profile.primaryTextColor.copy(alpha = 0.3f),
+                shape = RoundedCornerShape(8.dp)
+            )
+    ) {
+        if (iconDrawable != null) {
+            Image(
+                bitmap = iconDrawable.toBitmap().asImageBitmap(),
+                contentDescription = icon.name,
+                // No color filter needed here because the drawable is pre-tinted in the mapper
+                modifier = Modifier.size(24.dp)
+            )
+        }
+    }
+}
+
+
+
+// Inside AdvancedProjectionKeyboard.kt
+
+Row {
+    // AI Magic Key (Offline-aware tint)
+    TvIconButton(
+        icon = KeyboardIcon.AI_MAGIC,
+        profile = surfaceProfile,
+        onClick = onAiFixCommand,
+        isAiOnline = isOnline // Passed from service state
+    )
+
+    // Voice Input Key
+    TvIconButton(
+        icon = KeyboardIcon.VOICE_MIC,
+        profile = surfaceProfile,
+        onClick = onToggleVoice
+    )
+
+    // Surface Calibration Menu Key
+    TvIconButton(
+        icon = KeyboardIcon.SURFACE_SETTINGS,
+        profile = surfaceProfile,
+        onClick = onAutoCalibrateSurface // Or open cycle menu
+    )
+}
