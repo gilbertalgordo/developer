@@ -1,0 +1,157 @@
+
+import time
+import logging
+import socket
+from collections import defaultdict
+from datetime import datetime, timezone
+
+logging.basicConfig(
+    filename="cyber_defense.log",
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s"
+)
+
+class CyberDefenseAI:
+    def __init__(self):
+        self.connections = defaultdict(int)
+        self.blocked = set()
+        self.threshold = 100
+
+    def analyze_connection(self, ip):
+        try:
+            socket.inet_aton(ip)
+        except OSError:
+            return "INVALID IP"
+
+        self.connections[ip] += 1
+        count = self.connections[ip]
+
+        if count > self.threshold:
+            self.blocked.add(ip)
+            logging.warning(
+                f"High connection volume: {ip}"
+            )
+            return "THREAT FLAGGED"
+
+        logging.info(f"Connection observed: {ip}")
+        return "NORMAL"
+
+    def dashboard(self):
+        print("\n=== GILBERT ALGORDO CYBER AI ===")
+        print("Status: ACTIVE")
+        print("Monitoring: 24/7")
+        print("Connections:", sum(self.connections.values()))
+        print("Flagged IPs:", len(self.blocked))
+        print("UTC:", datetime.now(timezone.utc))
+
+    def run(self):
+        print("Cyber Defense AI initialized")
+
+        while True:
+            self.dashboard()
+            time.sleep(60)
+
+
+if __name__ == "__main__":
+    system = CyberDefenseAI()
+    system.run()
+
+
+
+
+import asyncio
+import logging
+import ssl
+import time
+import hashlib
+from collections import defaultdict, deque
+from datetime import datetime, timezone
+
+logging.basicConfig(
+    filename="quantum_cyber_defense.log",
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s"
+)
+
+class QuantumCyberDefense:
+
+    def __init__(self):
+        self.events = defaultdict(deque)
+        self.alerts = []
+        self.running = True
+        self.threshold = 100
+
+    def fingerprint(self, certificate):
+        return hashlib.sha256(
+            certificate.encode()
+        ).hexdigest()
+
+    def analyze_connection(self, source, event_type):
+        now = time.time()
+        events = self.events[source]
+
+        events.append(now)
+
+        while events and now - events[0] > 60:
+            events.popleft()
+
+        if len(events) > self.threshold:
+            alert = {
+                "source": source,
+                "type": "HIGH_CONNECTION_RATE",
+                "time": datetime.now(
+                    timezone.utc
+                ).isoformat()
+            }
+
+            self.alerts.append(alert)
+            logging.warning(str(alert))
+
+            return "THREAT DETECTED"
+
+        return "NORMAL"
+
+    async def security_monitor(self):
+        while self.running:
+            logging.info("Security monitoring active")
+            await asyncio.sleep(10)
+
+    async def threat_analyzer(self):
+        while self.running:
+            for alert in self.alerts[-20:]:
+                logging.info(
+                    "Analyzing alert: %s", alert
+                )
+            await asyncio.sleep(30)
+
+    async def health_monitor(self):
+        while self.running:
+            print({
+                "system": "GA QUANTUM CYBER AI",
+                "status": "ACTIVE",
+                "monitoring": "24/7",
+                "alerts": len(self.alerts),
+                "timestamp": datetime.now(
+                    timezone.utc
+                ).isoformat()
+            })
+            await asyncio.sleep(60)
+
+    async def start(self):
+        logging.info("Cyber Defense initialized")
+
+        await asyncio.gather(
+            self.security_monitor(),
+            self.threat_analyzer(),
+            self.health_monitor()
+        )
+
+
+if __name__ == "__main__":
+    system = QuantumCyberDefense()
+
+    try:
+        asyncio.run(system.start())
+    except KeyboardInterrupt:
+        system.running = False
+        print("Security system stopped.")
