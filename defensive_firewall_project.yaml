@@ -1,0 +1,207 @@
+          GLOBAL INTERNET
+                 |
+          CLOUD GATEWAY
+                 |
+       FIREWALL MONITORING
+                 |
+        PYTHON SECURITY AI
+                 |
+       +---------+---------+
+       |         |         |
+   Threat AI  Log Analysis  Network IDS
+       |         |         |
+       +---------+---------+
+                 |
+         SECURITY ENGINE
+                 |
+       ALERTS + AUTO RESPONSE
+                 |
+         24/7 DASHBOARD
+
+
+
+        
+import re
+import time
+import logging
+from collections import defaultdict
+from datetime import datetime, timezone
+
+# Quantum Firewall Intelligence
+# Defensive monitoring prototype
+
+LOG_FILE = "firewall.log"
+CHECK_INTERVAL = 5
+
+logging.basicConfig(
+    filename="security_monitor.log",
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s"
+)
+
+failed_attempts = defaultdict(int)
+
+SUSPICIOUS_PATTERNS = [
+    r"authentication failed",
+    r"blocked connection",
+    r"port scan",
+    r"malware detected",
+    r"unauthorized access"
+]
+
+def analyze_log(line):
+    line_lower = line.lower()
+
+    for pattern in SUSPICIOUS_PATTERNS:
+        if re.search(pattern, line_lower):
+            logging.warning(
+                "Security event detected: %s", line.strip()
+            )
+            print("[ALERT] Suspicious activity:", line.strip())
+            return "ALERT"
+
+    return "NORMAL"
+
+
+def monitor_firewall():
+    print("Quantum Firewall Intelligence ONLINE")
+    print("Continuous defensive monitoring enabled.")
+
+    while True:
+        try:
+            with open(LOG_FILE, "r", encoding="utf-8") as logs:
+                for line in logs:
+                    analyze_log(line)
+
+        except FileNotFoundError:
+            logging.warning("Firewall log not found.")
+
+        except PermissionError:
+            logging.error("Insufficient log permissions.")
+
+        except Exception:
+            logging.exception("Monitoring failure")
+
+        time.sleep(CHECK_INTERVAL)
+
+
+if __name__ == "__main__":
+    monitor_firewall()
+
+
+
+def security_decision(event, ai_score):
+    if ai_score >= 0.90:
+        return {
+            "severity": "HIGH",
+            "action": "URGENT_REVIEW",
+            "automatic_block": False
+        }
+
+    if ai_score >= 0.65:
+        return {
+            "severity": "MEDIUM",
+            "action": "INVESTIGATE",
+            "automatic_block": False
+        }
+
+    return {
+        "severity": "LOW",
+        "action": "CONTINUE_MONITORING",
+        "automatic_block": False
+    }
+
+
+
+       AUTHORIZED NETWORKS
+                |
+       GOOGLE CLOUD GATEWAY
+                |
+       FIREWALL TELEMETRY
+                |
+       PYTHON SECURITY ENGINE
+                |
+      +---------+----------+
+      |         |          |
+   AI Threat  Crypto     Network
+   Detection  Research   Analysis
+      |         |          |
+      +---------+----------+
+                |
+       QUANTUM READINESS
+          ANALYZER
+                |
+       SECURITY ALERTS
+                |
+        REACT DASHBOARD
+
+
+      
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+@dataclass
+class CryptoProfile:
+    algorithm: str
+    key_size: int
+    quantum_ready: bool
+    notes: str
+
+PROFILES = {
+    "RSA-2048": CryptoProfile(
+        "RSA-2048", 2048, False,
+        "Classical public-key algorithm"
+    ),
+    "ECDSA-P256": CryptoProfile(
+        "ECDSA-P256", 256, False,
+        "Classical elliptic-curve signature"
+    ),
+    "ML-KEM-768": CryptoProfile(
+        "ML-KEM-768", 768, True,
+        "Standardized post-quantum key encapsulation"
+    ),
+    "ML-DSA-65": CryptoProfile(
+        "ML-DSA-65", 65, True,
+        "Standardized post-quantum digital signature"
+    )
+}
+
+def analyze_crypto(algorithm):
+    profile = PROFILES.get(algorithm)
+
+    if not profile:
+        return {
+            "status": "UNKNOWN",
+            "timestamp": datetime.now(timezone.utc).isoformat()
+        }
+
+    return {
+        "algorithm": profile.algorithm,
+        "quantum_readiness": (
+            "POST_QUANTUM" if profile.quantum_ready
+            else "CLASSICAL"
+        ),
+        "assessment": profile.notes,
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+
+if __name__ == "__main__":
+    for algorithm in PROFILES:
+        print(analyze_crypto(algorithm))
+
+
+
+  
+flowchart TD
+    A[Network telemetry] --> B[AI threat analysis]
+    B --> C{Threat detected?}
+    C -->|No| D[Continue monitoring]
+    C -->|Yes| E[Generate incident]
+    E --> F[Recommend defensive action]
+    F --> G[Human administrator]
+    G --> H{Approve?}
+    H -->|Yes| I[Record approval]
+    H -->|No| J[Record rejection]
+    I --> K[Audit history]
+    J --> K
+
