@@ -1,0 +1,286 @@
+
+import json
+import time
+import logging
+from collections import defaultdict, deque
+from logging.handlers import RotatingFileHandler
+
+CONFIG = {
+    "log_file": "firewall_events.jsonl",
+    "alert_file": "cyber_alerts.log",
+    "threshold": 20,
+    "window_seconds": 60,
+    "poll_seconds": 1
+}
+
+logger = logging.getLogger("CyberDefense")
+logger.setLevel(logging.INFO)
+
+handler = RotatingFileHandler(
+    CONFIG["alert_file"],
+    maxBytes=5_000_000,
+    backupCount=5
+)
+handler.setFormatter(logging.Formatter(
+    "%(asctime)s %(levelname)s %(message)s"
+))
+logger.addHandler(handler)
+
+connections = defaultdict(deque)
+
+
+def analyze_event(event):
+    if not isinstance(event, dict):
+        return
+
+    source = event.get("src_ip")
+    action = event.get("action")
+
+    if not isinstance(source, str):
+        return
+
+    if action not in ("DENY", "DROP", "BLOCK"):
+        return
+
+    now = time.time()
+    attempts = connections[source]
+
+    attempts.append(now)
+
+    while attempts and now - attempts[0] > CONFIG["window_seconds"]:
+        attempts.popleft()
+
+    if len(attempts) >= CONFIG["threshold"]:
+        logger.warning(
+            "HIGH ACTIVITY: source=%s attempts=%d",
+            source,
+            len(attempts)
+        )
+
+
+def monitor():
+    logger.info("24/7 Cyber Defense started")
+
+    while True:
+        try:
+            with open(CONFIG["log_file"], "r") as file:
+                file.seek(0, 2)
+
+                while True:
+                    line = file.readline()
+
+                    if not line:
+                        time.sleep(CONFIG["poll_seconds"])
+                        continue
+
+                    try:
+                        event = json.loads(line)
+                        analyze_event(event)
+                    except json.JSONDecodeError:
+                        logger.warning("Invalid JSON firewall event")
+
+        except FileNotFoundError:
+            logger.warning("Waiting for firewall log file")
+            time.sleep(5)
+
+        except Exception:
+            logger.exception("Monitoring error")
+            time.sleep(5)
+
+
+if __name__ == "__main__":
+    monitor()
+
+
+
+{
+  "timestamp": "2026-12-06T08:00:00Z",
+  "src_ip": "192.168.1.50",
+  "dst_port": 443,
+  "protocol": "TCP",
+  "action": "DENY"
+}
+
+
+import asyncio
+import json
+import logging
+import os
+import time
+
+from collections import defaultdict, deque
+from dataclasses import dataclass
+from logging.handlers import RotatingFileHandler
+
+CONFIG = {
+    "threshold": 25,
+    "window": 60,
+    "poll_interval": 1,
+    "event_file": "firewall_events.jsonl",
+    "alert_file": "security_alerts.log"
+}
+
+logger = logging.getLogger("QuantumDefense")
+logger.setLevel(logging.INFO)
+
+handler = RotatingFileHandler(
+    CONFIG["alert_file"],
+    maxBytes=10_000_000,
+    backupCount=5
+)
+logger.addHandler(handler)
+
+
+@dataclass
+class SecurityAlert:
+    source: str
+    event_count: int
+    severity: str
+    timestamp: float
+
+
+class ThreatDetector:
+
+    def __init__(self):
+        self.events = defaultdict(deque)
+
+    def analyze(self, event):
+        source = event.get("src_ip")
+        action = event.get("action")
+
+        if not isinstance(source, str):
+            return None
+
+        if action not in ("DENY", "DROP", "BLOCK"):
+            return None
+
+        now = time.time()
+        history = self.events[source]
+
+        history.append(now)
+
+        while history and now - history[0] > CONFIG["window"]:
+            history.popleft()
+
+        if len(history) >= CONFIG["threshold"]:
+            alert = SecurityAlert(
+                source=source,
+                event_count=len(history),
+                severity="HIGH",
+                timestamp=now
+            )
+
+            logger.warning(
+                "THREAT DETECTED: %s | count=%s",
+                alert.source,
+                alert.event_count
+            )
+
+            return alert
+
+        return None
+
+
+class QuantumDefense:
+
+    def __init__(self):
+        self.detector = ThreatDetector()
+        self.running = True
+
+    async def process(self, event):
+        alert = self.detector.analyze(event)
+
+        if alert:
+            print(
+                "[SECURITY ALERT]",
+                json.dumps(alert.__dict__)
+            )
+
+    async def monitor(self):
+        logger.info("Quantum Defense initialized")
+
+        while self.running:
+
+            try:
+                if not os.path.exists(CONFIG["event_file"]):
+                    await asyncio.sleep(5)
+                    continue
+
+                with open(CONFIG["event_file"], "r") as file:
+                    file.seek(0, os.SEEK_END)
+
+                    while self.running:
+                        line = file.readline()
+
+                        if not line:
+                            await asyncio.sleep(
+                                CONFIG["poll_interval"]
+                            )
+                            continue
+
+                        try:
+                            event = json.loads(line)
+                            await self.process(event)
+
+                        except json.JSONDecodeError:
+                            logger.warning("Invalid event")
+
+            except OSError:
+                logger.exception("Monitoring failure")
+                await asyncio.sleep(5)
+
+
+async def main():
+    system = QuantumDefense()
+    await system.monitor()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+
+
+
+
+# pip install cryptography
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+import os
+
+def encrypt_research_data(message: bytes):
+    key = AESGCM.generate_key(bit_length=256)
+    nonce = os.urandom(12)
+
+    cipher = AESGCM(key)
+
+    encrypted = cipher.encrypt(
+        nonce,
+        message,
+        None
+    )
+
+    return {
+        "key": key.hex(),
+        "nonce": nonce.hex(),
+        "ciphertext": encrypted.hex()
+    }
+
+def decrypt_research_data(package):
+    cipher = AESGCM(
+        bytes.fromhex(package["key"])
+    )
+
+    return cipher.decrypt(
+        bytes.fromhex(package["nonce"]),
+        bytes.fromhex(package["ciphertext"]),
+        None
+    )
+
+if __name__ == "__main__":
+    package = encrypt_research_data(
+        b"Authorized cryptography research"
+    )
+
+    original = decrypt_research_data(package)
+
+    print("Encryption test successful:", original)
+
