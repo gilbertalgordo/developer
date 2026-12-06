@@ -1,0 +1,970 @@
+
+from dataclasses import dataclass
+from typing import Literal
+import math
+
+Series = Literal["F1", "WEC"]
+Drive = Literal["RWD", "AWD"]
+
+
+@dataclass
+class VehicleConfig:
+    series: Series
+    drive: Drive
+    mass_kg: float
+    engine_kw: float
+    motor_kw: float
+    battery_kwh: float
+    max_speed_kmh: float
+    drag_coefficient: float
+    frontal_area_m2: float
+    regen_kw: float
+    tire_mu: float
+
+
+F1 = VehicleConfig(
+    series="F1",
+    drive="RWD",       # Regulation-oriented baseline
+    mass_kg=800,
+    engine_kw=400,     # Illustrative simulation values
+    motor_kw=350,
+    battery_kwh=4,
+    max_speed_kmh=350,
+    drag_coefficient=0.85,
+    frontal_area_m2=1.5,
+    regen_kw=200,
+    tire_mu=1.8
+)
+
+WEC = VehicleConfig(
+    series="WEC",
+    drive="AWD",       # Illustrative LMH-style model
+    mass_kg=1050,
+    engine_kw=500,
+    motor_kw=200,
+    battery_kwh=10,
+    max_speed_kmh=340,
+    drag_coefficient=0.9,
+    frontal_area_m2=1.7,
+    regen_kw=150,
+    tire_mu=1.6
+)
+
+
+class FerrariHybridAWD:
+
+    def __init__(self, config: VehicleConfig):
+        self.cfg = config
+
+        self.speed = 0.0
+        self.soc = 0.80
+        self.battery_temp = 25.0
+        self.motor_temp = 25.0
+        self.engine_temp = 85.0
+
+        self.total_energy_recovered = 0.0
+        self.total_energy_used = 0.0
+
+    def aerodynamic_drag(self):
+        rho = 1.225
+        v = self.speed
+
+        return (
+            0.5 * rho
+            * self.cfg.drag_coefficient
+            * self.cfg.frontal_area_m2
+            * v * v
+        )
+
+    def cooling_model(self, power_kw, dt):
+        cooling = 0.025 * max(self.speed, 0)
+        heat = 0.018 * power_kw
+
+        self.battery_temp += (heat - cooling) * dt
+        self.motor_temp += (heat * 1.4 - cooling) * dt
+        self.engine_temp += (0.012 * self.cfg.engine_kw
+                             - 0.03 * max(self.speed, 0)) * dt
+
+    def traction_limit(self, requested_force):
+        max_force = (
+            self.cfg.tire_mu
+            * self.cfg.mass_kg
+            * 9.81
+        )
+
+        return max(-max_force, min(requested_force, max_force))
+
+    def step(self, throttle, brake, dt=0.1):
+
+        throttle = max(0.0, min(1.0, throttle))
+        brake = max(0.0, min(1.0, brake))
+
+        # Thermal protection
+        thermal_limit = (
+            0.0 if self.battery_temp >= 60
+            else 1.0 if self.battery_temp <= 45
+            else (60 - self.battery_temp) / 15
+        )
+
+        # Electric energy deployment
+        available_motor = (
+            self.cfg.motor_kw
+            * thermal_limit
+            * min(1.0, self.soc / 0.15)
+        )
+
+        electric_kw = throttle * available_motor
+
+        # Combustion power model
+        engine_kw = throttle * self.cfg.engine_kw
+
+        # AWD or RWD configuration
+        if self.cfg.drive == "AWD":
+            front_ratio = 0.30
+        else:
+            front_ratio = 0.0
+
+        rear_ratio = 1.0 - front_ratio
+
+        # Convert power to tractive force
+        velocity = max(self.speed, 5.0)
+
+        total_power = engine_kw + electric_kw
+        drive_force = total_power * 1000 / velocity
+
+        drive_force = self.traction_limit(drive_force)
+
+        front_force = drive_force * front_ratio
+        rear_force = drive_force * rear_ratio
+
+        # Aerodynamic and rolling resistance
+        drag = self.aerodynamic_drag()
+        rolling = 0.012 * self.cfg.mass_kg * 9.81
+
+        # Regenerative braking
+        regen_kw = min(
+            brake * self.cfg.regen_kw,
+            self.cfg.regen_kw
+        )
+
+        regen_kw *= thermal_limit
+        regen_kw *= 1.0 if self.soc < 0.98 else 0.0
+
+        recovered_kwh = regen_kw * dt / 3600
+
+        self.soc = min(
+            1.0,
+            self.soc + recovered_kwh / self.cfg.battery_kwh
+        )
+
+        self.total_energy_recovered += recovered_kwh
+
+        # Battery discharge
+        used_kwh = electric_kw * dt / 3600
+
+        self.soc = max(
+            0.0,
+            self.soc - used_kwh / self.cfg.battery_kwh
+        )
+
+        self.total_energy_used += used_kwh
+
+        # Mechanical braking and vehicle dynamics
+        mechanical_brake = (
+            brake * self.cfg.mass_kg * 9.81
+            - regen_kw * 1000 / velocity
+        )
+
+        net_force = (
+            front_force + rear_force
+            - drag - rolling
+            - max(0, mechanical_brake)
+        )
+
+        acceleration = net_force / self.cfg.mass_kg
+
+        self.speed = max(
+            0.0,
+            min(
+                self.cfg.max_speed_kmh / 3.6,
+                self.speed + acceleration * dt
+            )
+        )
+
+        self.cooling_model(total_power, dt)
+
+        return {
+            "series": self.cfg.series,
+            "drive": self.cfg.drive,
+            "speed_kmh": round(self.speed * 3.6, 2),
+            "acceleration_mps2": round(acceleration, 2),
+            "engine_kw": round(engine_kw, 2),
+            "electric_kw": round(electric_kw, 2),
+            "front_force_n": round(front_force, 2),
+            "rear_force_n": round(rear_force, 2),
+            "regen_kw": round(regen_kw, 2),
+            "battery_soc": round(self.soc * 100, 2),
+            "battery_temp_c": round(self.battery_temp, 2),
+            "motor_temp_c": round(self.motor_temp, 2),
+            "engine_temp_c": round(self.engine_temp, 2),
+            "energy_recovered_kwh": round(
+                self.total_energy_recovered, 4
+            ),
+            "energy_used_kwh": round(
+                self.total_energy_used, 4
+            )
+        }
+
+
+def run_simulation(series="WEC", laps=3):
+
+    config = F1 if series == "F1" else WEC
+    car = FerrariHybridAWD(config)
+
+    telemetry = []
+
+    # Simplified demonstration driving cycle
+    for lap in range(laps):
+        for _ in range(100):
+
+            data = car.step(
+                throttle=0.85,
+                brake=0.0,
+                dt=0.1
+            )
+
+            telemetry.append(data)
+
+        for _ in range(30):
+
+            data = car.step(
+                throttle=0.0,
+                brake=0.65,
+                dt=0.1
+            )
+
+            telemetry.append(data)
+
+    return telemetry
+
+
+if __name__ == "__main__":
+
+    for championship in ("F1", "WEC"):
+
+        results = run_simulation(championship)
+
+        print("\nSCUDERIA FERRARI:", championship)
+
+        for item in results[-3:]:
+            print(item)
+
+
+
+
+"""
+SCUDERIA FERRARI HYBRID PERFORMANCE LAB
+F1 + WEC | Advanced vehicle simulation
+
+Research and educational simulation only.
+Not an official Ferrari control system.
+No physical vehicle or ECU connection.
+"""
+
+from dataclasses import dataclass, asdict
+from typing import Literal
+import json
+import math
+import csv
+from pathlib import Path
+
+Series = Literal["F1", "WEC"]
+
+
+# ==========================================
+# 1. VEHICLE CONFIGURATION
+# ==========================================
+
+@dataclass(frozen=True)
+class VehicleSpec:
+    name: str
+    series: Series
+    mass_kg: float
+    engine_kw: float
+    motor_kw: float
+    battery_kwh: float
+    drive_layout: str
+    front_motor: bool
+    max_speed_kmh: float
+    cd: float
+    frontal_area: float
+    downforce_coefficient: float
+    tire_mu: float
+    regen_kw: float
+    engine_efficiency: float = 0.42
+
+
+F1_SPEC = VehicleSpec(
+    name="Ferrari F1 Hybrid Research",
+    series="F1",
+    mass_kg=800,
+    engine_kw=400,
+    motor_kw=350,
+    battery_kwh=4.0,
+    drive_layout="RWD",
+    front_motor=False,
+    max_speed_kmh=350,
+    cd=0.85,
+    frontal_area=1.5,
+    downforce_coefficient=3.0,
+    tire_mu=1.8,
+    regen_kw=200
+)
+
+WEC_SPEC = VehicleSpec(
+    name="Ferrari WEC Hybrid AWD Research",
+    series="WEC",
+    mass_kg=1050,
+    engine_kw=500,
+    motor_kw=200,
+    battery_kwh=10.0,
+    drive_layout="AWD",
+    front_motor=True,
+    max_speed_kmh=340,
+    cd=0.90,
+    frontal_area=1.7,
+    downforce_coefficient=3.5,
+    tire_mu=1.6,
+    regen_kw=150
+)
+
+
+# ==========================================
+# 2. VEHICLE STATE
+# ==========================================
+
+@dataclass
+class VehicleState:
+    speed: float = 0.0
+    distance_m: float = 0.0
+    soc: float = 0.80
+    battery_temp: float = 25.0
+    motor_temp: float = 25.0
+    engine_temp: float = 85.0
+    fuel_liters: float = 100.0
+    elapsed_seconds: float = 0.0
+    recovered_kwh: float = 0.0
+    consumed_kwh: float = 0.0
+    max_speed: float = 0.0
+
+
+@dataclass
+class DriverCommand:
+    throttle: float
+    brake: float
+
+
+# ==========================================
+# 3. HYBRID ENERGY MANAGEMENT
+# ==========================================
+
+class EnergyManager:
+
+    def __init__(self, spec):
+        self.spec = spec
+
+    def thermal_derating(self, temperature):
+        if temperature <= 45:
+            return 1.0
+        if temperature >= 65:
+            return 0.0
+        return (65 - temperature) / 20
+
+    def deploy_power(self, state, throttle):
+        thermal = self.thermal_derating(
+            state.battery_temp
+        )
+
+        charge_factor = min(
+            1.0,
+            max(0.0, state.soc / 0.15)
+        )
+
+        return (
+            self.spec.motor_kw
+            * throttle
+            * thermal
+            * charge_factor
+        )
+
+    def recover_power(self, state, brake):
+        if state.soc >= 0.98:
+            return 0.0
+
+        thermal = self.thermal_derating(
+            state.battery_temp
+        )
+
+        return (
+            self.spec.regen_kw
+            * brake
+            * thermal
+        )
+
+
+# ==========================================
+# 4. VEHICLE PHYSICS
+# ==========================================
+
+class VehicleSimulator:
+
+    G = 9.81
+    AIR_DENSITY = 1.225
+    ROLLING_COEFFICIENT = 0.012
+
+    def __init__(self, spec):
+        self.spec = spec
+        self.state = VehicleState()
+        self.energy = EnergyManager(spec)
+
+    def aerodynamic_drag(self):
+        v = self.state.speed
+
+        return (
+            0.5
+            * self.AIR_DENSITY
+            * self.spec.cd
+            * self.spec.frontal_area
+            * v ** 2
+        )
+
+    def aerodynamic_downforce(self):
+        v = self.state.speed
+
+        return (
+            0.5
+            * self.AIR_DENSITY
+            * self.spec.downforce_coefficient
+            * self.spec.frontal_area
+            * v ** 2
+        )
+
+    def rolling_resistance(self):
+        return (
+            self.ROLLING_COEFFICIENT
+            * self.spec.mass_kg
+            * self.G
+        )
+
+    def axle_traction_limits(self):
+        downforce = self.aerodynamic_downforce()
+
+        front_load = (
+            0.45 * self.spec.mass_kg * self.G
+            + 0.50 * downforce
+        )
+
+        rear_load = (
+            0.55 * self.spec.mass_kg * self.G
+            + 0.50 * downforce
+        )
+
+        return (
+            front_load * self.spec.tire_mu,
+            rear_load * self.spec.tire_mu
+        )
+
+    def update_thermal_state(self, engine_kw,
+                             motor_kw, dt):
+
+        speed_cooling = min(
+            1.0,
+            self.state.speed / 40.0
+        )
+
+        self.state.battery_temp += (
+            0.025 * motor_kw
+            - 0.10 * speed_cooling
+        ) * dt
+
+        self.state.motor_temp += (
+            0.035 * motor_kw
+            - 0.12 * speed_cooling
+        ) * dt
+
+        self.state.engine_temp += (
+            0.012 * engine_kw
+            - 0.15 * speed_cooling
+        ) * dt
+
+    def step(self, command, dt=0.05):
+
+        s = self.state
+        p = self.spec
+
+        throttle = max(
+            0.0, min(1.0, command.throttle)
+        )
+
+        brake = max(
+            0.0, min(1.0, command.brake)
+        )
+
+        # Powertrain output
+        engine_kw = throttle * p.engine_kw
+
+        motor_kw = self.energy.deploy_power(
+            s, throttle
+        )
+
+        # Power-to-force conversion
+        velocity = max(s.speed, 10.0)
+
+        engine_force = (
+            engine_kw * 1000 / velocity
+        )
+
+        motor_force = (
+            motor_kw * 1000 / velocity
+        )
+
+        # Front/rear drive allocation
+        if p.front_motor:
+            front_force = motor_force
+            rear_force = engine_force
+        else:
+            front_force = 0.0
+            rear_force = engine_force + motor_force
+
+        front_limit, rear_limit = (
+            self.axle_traction_limits()
+        )
+
+        front_force = min(
+            front_force, front_limit
+        )
+
+        rear_force = min(
+            rear_force, rear_limit
+        )
+
+        drive_force = front_force + rear_force
+
+        # Braking and energy recovery
+        regen_kw = self.energy.recover_power(
+            s, brake
+        )
+
+        regen_force = (
+            regen_kw * 1000 / velocity
+        )
+
+        braking_force = (
+            brake * p.mass_kg * self.G
+        )
+
+        friction_braking = max(
+            0.0,
+            braking_force - regen_force
+        )
+
+        # Total tire-force limit
+        total_limit = (
+            (front_limit + rear_limit)
+        )
+
+        drive_force = min(
+            drive_force, total_limit
+        )
+
+        net_force = (
+            drive_force
+            - friction_braking
+            - regen_force
+            - self.aerodynamic_drag()
+            - self.rolling_resistance()
+        )
+
+        acceleration = (
+            net_force / p.mass_kg
+        )
+
+        # Update vehicle dynamics
+        old_speed = s.speed
+
+        s.speed = max(
+            0.0,
+            min(
+                p.max_speed_kmh / 3.6,
+                s.speed + acceleration * dt
+            )
+        )
+
+        s.distance_m += (
+            (old_speed + s.speed) / 2 * dt
+        )
+
+        s.elapsed_seconds += dt
+
+        s.max_speed = max(
+            s.max_speed, s.speed
+        )
+
+        # Battery energy accounting
+        used_kwh = motor_kw * dt / 3600
+        recovered_kwh = regen_kw * dt / 3600
+
+        s.soc = max(
+            0.0,
+            min(
+                1.0,
+                s.soc
+                - used_kwh / p.battery_kwh
+                + recovered_kwh / p.battery_kwh
+            )
+        )
+
+        s.consumed_kwh += used_kwh
+        s.recovered_kwh += recovered_kwh
+
+        # Approximate fuel consumption
+        fuel_energy_kwh = (
+            engine_kw * dt / 3600
+        )
+
+        fuel_used = (
+            fuel_energy_kwh
+            / (8.9 * p.engine_efficiency)
+        )
+
+        s.fuel_liters = max(
+            0.0, s.fuel_liters - fuel_used
+        )
+
+        self.update_thermal_state(
+            engine_kw, motor_kw, dt
+        )
+
+        return self.telemetry(
+            acceleration,
+            engine_kw,
+            motor_kw,
+            regen_kw,
+            front_force,
+            rear_force
+        )
+
+    def telemetry(self, acceleration,
+                  engine_kw, motor_kw,
+                  regen_kw, front_force,
+                  rear_force):
+
+        s = self.state
+
+        return {
+            "series": self.spec.series,
+            "vehicle": self.spec.name,
+            "speed_kmh": round(s.speed * 3.6, 2),
+            "acceleration_mps2": round(
+                acceleration, 3
+            ),
+            "distance_m": round(s.distance_m, 2),
+            "engine_kw": round(engine_kw, 2),
+            "motor_kw": round(motor_kw, 2),
+            "front_force_n": round(front_force, 2),
+            "rear_force_n": round(rear_force, 2),
+            "regen_kw": round(regen_kw, 2),
+            "battery_soc": round(s.soc * 100, 2),
+            "battery_temp_c": round(
+                s.battery_temp, 2
+            ),
+            "motor_temp_c": round(
+                s.motor_temp, 2
+            ),
+            "engine_temp_c": round(
+                s.engine_temp, 2
+            ),
+            "fuel_liters": round(
+                s.fuel_liters, 4
+            ),
+            "elapsed_seconds": round(
+                s.elapsed_seconds, 2
+            )
+        }
+
+
+# ==========================================
+# 5. PREDICTIVE RACE ENGINEER
+# ==========================================
+
+class RaceEngineer:
+
+    def __init__(self, target_speed_kmh):
+        self.target_speed = (
+            target_speed_kmh / 3.6
+        )
+
+    def calculate_command(self, speed):
+        error = self.target_speed - speed
+
+        throttle = max(
+            0.0, min(1.0, error * 0.12)
+        )
+
+        brake = max(
+            0.0, min(1.0, -error * 0.15)
+        )
+
+        return DriverCommand(
+            throttle=throttle,
+            brake=brake
+        )
+
+
+# ==========================================
+# 6. TRACK SIMULATION
+# ==========================================
+
+TRACK = [
+    {"name": "Main Straight", "target_kmh": 300,
+     "duration": 15},
+    {"name": "Heavy Braking", "target_kmh": 100,
+     "duration": 5},
+    {"name": "Technical Corner", "target_kmh": 90,
+     "duration": 12},
+    {"name": "Acceleration Zone", "target_kmh": 240,
+     "duration": 12},
+    {"name": "Fast Corner", "target_kmh": 190,
+     "duration": 10}
+]
+
+
+def run_race(spec, laps=3):
+
+    car = VehicleSimulator(spec)
+    logs = []
+
+    for lap in range(1, laps + 1):
+
+        for segment in TRACK:
+
+            engineer = RaceEngineer(
+                segment["target_kmh"]
+            )
+
+            steps = int(
+                segment["duration"] / 0.05
+            )
+
+            for _ in range(steps):
+
+                command = engineer.calculate_command(
+                    car.state.speed
+                )
+
+                data = car.step(command)
+
+                data["lap"] = lap
+                data["segment"] = segment["name"]
+
+                logs.append(data)
+
+        print(
+            f"{spec.series} LAP {lap}: "
+            f"{car.state.elapsed_seconds:.2f}s | "
+            f"SOC {car.state.soc * 100:.1f}%"
+        )
+
+    return car, logs
+
+
+# ==========================================
+# 7. DIAGNOSTICS
+# ==========================================
+
+def generate_diagnostics(car):
+
+    s = car.state
+
+    return {
+        "battery_status": (
+            "WARNING" if s.battery_temp >= 55
+            else "NORMAL"
+        ),
+        "motor_status": (
+            "WARNING" if s.motor_temp >= 60
+            else "NORMAL"
+        ),
+        "engine_status": (
+            "WARNING" if s.engine_temp >= 115
+            else "NORMAL"
+        ),
+        "battery_soc": round(s.soc * 100, 2),
+        "fuel_remaining_liters": round(
+            s.fuel_liters, 3
+        ),
+        "energy_recovered_kwh": round(
+            s.recovered_kwh, 4
+        ),
+        "energy_consumed_kwh": round(
+            s.consumed_kwh, 4
+        )
+    }
+
+
+# ==========================================
+# 8. TELEMETRY EXPORT
+# ==========================================
+
+def export_telemetry(logs, filename):
+
+    if not logs:
+        return
+
+    with open(
+        filename,
+        "w",
+        newline="",
+        encoding="utf-8"
+    ) as file:
+
+        writer = csv.DictWriter(
+            file,
+            fieldnames=logs[0].keys()
+        )
+
+        writer.writeheader()
+        writer.writerows(logs)
+
+
+def export_report(report, filename):
+
+    with open(
+        filename,
+        "w",
+        encoding="utf-8"
+    ) as file:
+
+        json.dump(
+            report,
+            file,
+            indent=4
+        )
+
+
+# ==========================================
+# 9. MAIN RESEARCH PLATFORM
+# ==========================================
+
+def main():
+
+    configurations = [
+        F1_SPEC,
+        WEC_SPEC
+    ]
+
+    for spec in configurations:
+
+        print("\n" + "=" * 55)
+        print("SCUDERIA FERRARI PERFORMANCE LAB")
+        print(spec.name)
+        print("DRIVE:", spec.drive_layout)
+        print("=" * 55)
+
+        car, logs = run_race(
+            spec,
+            laps=3
+        )
+
+        diagnostics = generate_diagnostics(car)
+
+        report = {
+            "vehicle": asdict(spec),
+            "diagnostics": diagnostics,
+            "final_state": asdict(car.state)
+        }
+
+        prefix = spec.series.lower()
+
+        export_telemetry(
+            logs,
+            f"{prefix}_telemetry.csv"
+        )
+
+        export_report(
+            report,
+            f"{prefix}_report.json"
+        )
+
+        print("\nENGINEERING DIAGNOSTICS")
+        print(
+            json.dumps(
+                diagnostics,
+                indent=4
+            )
+        )
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+
+mkdir ferrari-hybrid-lab
+cd ferrari-hybrid-lab
+
+python -m venv .venv
+
+# Activate virtual environment
+# Windows:
+.venv\Scripts\activate
+
+# Linux / macOS:
+source .venv/bin/activate
+
+python ferrari_hybrid.py
+
+
+
+
+flowchart TD
+    A[React Dashboard] --> B[FastAPI Gateway]
+    B --> C[Simulation Manager]
+    C --> D[F1 RWD Simulator]
+    C --> E[WEC AWD Simulator]
+    D --> F[Vehicle Physics]
+    E --> F
+    F --> G[Hybrid Energy Model]
+    G --> H[Thermal and Tire Models]
+    H --> I[Race Strategy Engine]
+    I --> J[Telemetry Stream]
+    J --> A
+    J --> K[Firestore]
+    B --> L[Cloud Logging]
+    L --> M[Cloud Monitoring]
+
+
+ferrari_hybrid_lab/
+├── backend/
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── physics.py
+│   │   ├── models.py
+│   │   └── strategy.py
+│   ├── tests/
+│   │   ├── test_api.py
+│   │   └── test_physics.py
+│   ├── Dockerfile
+│   └── requirements.txt
+├── frontend/
+│   ├── src/
+│   │   ├── App.tsx
+│   │   ├── main.tsx
+│   │   └── style.css
+│   ├── package.json
+│   └── vite.config.ts
+├── infra/
+│   ├── cloudrun-deploy.sh
+│   └── monitoring.md
+└── README.md
