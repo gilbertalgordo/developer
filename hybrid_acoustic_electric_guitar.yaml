@@ -1,0 +1,464 @@
+// =========================================================================
+// PARAMETRIC MODEL: FAST-CONVERTIBLE CARBON FIBER MODULAR GUITAR
+// Modes: "core_only", "electric_mode", "acoustic_mode", "folded_neck"
+// =========================================================================
+
+mode = "electric_mode"; // ["core_only", "electric_mode", "acoustic_mode", "folded_neck"]
+
+// --- Core Dimensions (mm) ---
+scale_length   = 648.0; // 25.5" scale reference
+spine_length   = 780.0;
+spine_width    = 56.0;
+spine_thick    = 22.0;
+hinge_pos_x    = 460.0; // Neck-to-spine quick-fold/release joint location
+fold_angle_deg = (mode == "folded_neck") ? 135 : 0;
+
+// --- Quick-Release Rail & Latch Parameters ---
+rail_len       = 190.0;
+rail_depth     = 8.0;
+rail_height    = 10.0;
+clearance      = 0.35;  // Sliding fit tolerance for fast swap
+
+// --- Body Shell Dimensions ---
+elec_wing_w    = 135.0;
+elec_wing_t    = 38.0;
+acou_body_l    = 440.0;
+acou_body_w    = 370.0;
+acou_shell_t   = 4.5;   // Thin carbon laminate wall thickness
+
+$fn = 48;
+
+// -------------------------------------------------------------------------
+// 1. CENTRAL CARBON COMPOSITE CORE SPINE + FOLDABLE NECK ASSEMBLY
+// -------------------------------------------------------------------------
+module carbon_core_spine() {
+    color([0.14, 0.15, 0.17]) {
+        // Lower & mid structural spine
+        translate([0, -spine_width/2, -spine_thick/2])
+            cube([spine_length, spine_width, spine_thick]);
+
+        // Quick-release dovetail rails on left (-Y) and right (+Y) faces
+        for (side = [-1, 1]) {
+            y_pos = (side > 0) ? (spine_width/2) : (-spine_width/2 - rail_depth);
+            translate([165, y_pos, -rail_height/2])
+                cube([rail_len, rail_depth, rail_height]);
+
+            // Spring-loaded quick-release locking pin boss
+            translate([165 + rail_len - 18, side * (spine_width/2 + rail_depth/2), 0])
+                rotate([90, 0, 0])
+                    cylinder(h = rail_depth + 4, d = 9, center = true);
+        }
+    }
+
+    // Foldable / quick-detachable neck extension
+    translate([hinge_pos_x, 0, 0])
+        rotate([0, fold_angle_deg, 0])
+            color([0.20, 0.22, 0.25]) {
+                // Hinge knuckle
+                rotate([90, 0, 0])
+                    cylinder(h = spine_width + 6, d = spine_thick * 1.1, center = true);
+
+                // Neck shaft & fretboard plane
+                translate([0, -spine_width*0.42, -spine_thick*0.45])
+                    cube([spine_length - hinge_pos_x + 140, spine_width*0.84, spine_thick*0.9]);
+            }
+}
+
+// -------------------------------------------------------------------------
+// 2. REMOVABLE ELECTRIC BODY WINGS (FAST SLIDE-ON MODULES)
+// -------------------------------------------------------------------------
+module electric_wings() {
+    color([0.10, 0.11, 0.13]) {
+        for (side = [-1, 1]) {
+            y_base = (side > 0)
+                ? (spine_width/2 + clearance)
+                : (-spine_width/2 - elec_wing_w - clearance);
+
+            difference() {
+                hull() {
+                    translate([140, y_base + ((side < 0) ? elec_wing_w - 20 : 0), -elec_wing_t/2])
+                        cube([240, 20, elec_wing_t]);
+                    translate([190, y_base + ((side > 0) ? elec_wing_w - 35 : 0), -elec_wing_t/2])
+                        cube([170, 35, elec_wing_t]);
+                }
+
+                // Channel that mates onto the core's quick-release rail
+                channel_y = (side > 0)
+                    ? (y_base - clearance)
+                    : (y_base + elec_wing_w - rail_depth + clearance);
+                translate([165 - clearance, channel_y, -(rail_height/2 + clearance)])
+                    cube([rail_len + 2*clearance, rail_depth + 2*clearance, rail_height + 2*clearance]);
+            }
+        }
+    }
+}
+
+// -------------------------------------------------------------------------
+// 3. HOLLOW CARBON ACOUSTIC RESONANCE SHELL (CLIP-ON CHAMBER)
+// -------------------------------------------------------------------------
+module acoustic_shell() {
+    color([0.16, 0.17, 0.19, 0.92]) {
+        translate([250, 0, 0]) {
+            difference() {
+                // Outer acoustic bout profile
+                scale([acou_body_l / acou_body_w, 1, 0.24])
+                    cylinder(h = acou_body_w, d = acou_body_w, center = true);
+
+                // Hollow interior resonance cavity
+                scale([(acou_body_l - 2*acou_shell_t) / acou_body_w, 1, 0.20])
+                    cylinder(h = acou_body_w - 2*acou_shell_t, d = acou_body_w - 2*acou_shell_t, center = true);
+
+                // Soundhole cutout on top (+Z) face
+                translate([35, 0, 35])
+                    cylinder(h = 40, d = 92, center = true);
+
+                // Slot for central carbon spine pass-through
+                translate([-250 + 150, 0, 0])
+                    cube([rail_len + 40, spine_width + 2*clearance, spine_thick + 2*clearance], center = true);
+            }
+        }
+    }
+}
+
+// -------------------------------------------------------------------------
+// ASSEMBLY DISPATCH
+// -------------------------------------------------------------------------
+carbon_core_spine();
+
+if (mode == "electric_mode") {
+    electric_wings();
+} else if (mode == "acoustic_mode") {
+    acoustic_shell();
+}
+
+
+
+import cadquery as cq
+
+# ==============================================================================
+# ADVANCED PARAMETRIC CAD: CARBON FIBER CONVERTIBLE ELECTRIC <-> ACOUSTIC
+# Features:
+#   - Central 3K/HM Carbon Spine with pogo-pin signal bus pocket
+#   - Foldable / quick-lock neck joint with precision alignment dowels
+#   - Tapered quick-release dovetail rails + spring-detent pin bores
+#   - Removable left/right Electric Wings with pickup & control cavities
+#   - Clip-on hollow Carbon Acoustic Shell with soundhole & bridge pad
+# ==============================================================================
+
+MODE = "electric"  # Options: "electric", "acoustic", "core_folded"
+
+# --- Core & Mechanical Parameters (mm) ---
+SPINE_LEN = 790.0
+SPINE_W = 56.0
+SPINE_H = 22.0
+
+HINGE_X = 465.0
+FOLD_ANGLE = 132.0 if MODE == "core_folded" else 0.0
+
+RAIL_START_X = 160.0
+RAIL_LEN = 205.0
+RAIL_W = 8.5
+RAIL_H = 11.0
+TOLERANCE = 0.35
+
+ELEC_WING_W = 138.0
+ELEC_WING_H = 38.0
+
+ACOU_LEN = 445.0
+ACOU_W = 372.0
+ACOU_DEPTH = 96.0
+ACOU_WALL = 4.2
+
+
+def make_dovetail_rail(length: float, width: float, height: float) -> cq.Workplane:
+    """Creates a slightly tapered dovetail rail for fast, low-rattle engagement."""
+    return (
+        cq.Workplane("YZ")
+        .moveTo(-width * 0.42, -height * 0.5)
+        .lineTo(width * 0.5, -height * 0.5)
+        .lineTo(width * 0.5, height * 0.5)
+        .lineTo(-width * 0.42, height * 0.5)
+        .close()
+        .extrude(length)
+    )
+
+
+def build_core_spine() -> cq.Assembly:
+    assy = cq.Assembly()
+
+    # Main structural carbon spine beam
+    spine = (
+        cq.Workplane("XY")
+        .box(HINGE_X, SPINE_W, SPINE_H, centered=(False, True, True))
+        .edges("|Z")
+        .fillet(2.0)
+    )
+
+    # Pogo-pin / spring-contact bus recess on top face for fast signal transfer
+    pogo_pocket = (
+        cq.Workplane("XY")
+        .workplane(offset=SPINE_H * 0.5)
+        .center(RAIL_START_X + RAIL_LEN * 0.5, 0.0)
+        .rect(68.0, 18.0)
+        .extrude(-3.0)
+    )
+    spine = spine.cut(pogo_pocket)
+
+    # Left (-Y) and Right (+Y) quick-release rails + detent pin holes
+    for side in (-1.0, 1.0):
+        rail = (
+            make_dovetail_rail(RAIL_LEN, RAIL_W, RAIL_H)
+            .translate((RAIL_START_X, side * (SPINE_W * 0.5 + RAIL_W * 0.45), 0.0))
+        )
+        # Spring-detent locking pin bore near rear of rail
+        pin_hole = (
+            cq.Workplane("YZ")
+            .workplane(offset=RAIL_START_X + RAIL_LEN - 16.0)
+            .center(side * (SPINE_W * 0.5 + RAIL_W * 0.5), 0.0)
+            .circle(3.6)
+            .extrude(14.0)
+        )
+        spine = spine.union(rail).cut(pin_hole)
+
+    assy.add(spine, name="carbon_spine", color=cq.Color(0.14, 0.15, 0.17, 1.0))
+
+    # Foldable neck section + hinge barrel + alignment dowels
+    neck_len = SPINE_LEN - HINGE_X + 150.0
+    neck = (
+        cq.Workplane("XY")
+        .box(neck_len, SPINE_W * 0.84, SPINE_H * 0.92, centered=(False, True, True))
+        .edges("|Z")
+        .fillet(1.5)
+    )
+    hinge_pin = (
+        cq.Workplane("XZ")
+        .circle(SPINE_H * 0.58)
+        .extrude(SPINE_W + 8.0, both=True)
+    )
+    # Dual alignment dowels across hinge seam
+    for y_off in (-12.0, 12.0):
+        dowel = (
+            cq.Workplane("YZ")
+            .workplane(offset=-4.0)
+            .center(y_off, 0.0)
+            .circle(3.0)
+            .extrude(12.0)
+        )
+        neck = neck.union(dowel)
+
+    neck_assy = (
+        neck.union(hinge_pin)
+        .rotate((0, 0, 0), (0, 1, 0), FOLD_ANGLE)
+        .translate((HINGE_X, 0.0, 0.0))
+    )
+    assy.add(neck_assy, name="foldable_neck", color=cq.Color(0.21, 0.23, 0.26, 1.0))
+    return assy
+
+
+def build_electric_wings() -> cq.Assembly:
+    wings = cq.Assembly()
+    for side in (-1.0, 1.0):
+        y_outer = side * (SPINE_W * 0.5 + TOLERANCE + ELEC_WING_W)
+        y_inner = side * (SPINE_W * 0.5 + TOLERANCE)
+
+        wing_block = (
+            cq.Workplane("XY")
+            .moveTo(135.0, y_inner)
+            .lineTo(395.0, y_inner)
+            .lineTo(375.0, y_outer)
+            .lineTo(155.0, y_outer)
+            .close()
+            .extrude(ELEC_WING_H, both=True)
+            .edges("|Z")
+            .fillet(8.0)
+        )
+
+        # Sliding dovetail slot that mates over the spine rail
+        slot = (
+            make_dovetail_rail(RAIL_LEN + 6.0, RAIL_W + 2 * TOLERANCE, RAIL_H + 2 * TOLERANCE)
+            .translate((RAIL_START_X - 3.0, side * (SPINE_W * 0.5 + TOLERANCE + RAIL_W * 0.45), 0.0))
+        )
+
+        # Pickup / electronics routing pocket
+        cav_y = (y_inner + y_outer) * 0.5
+        pickup_pocket = (
+            cq.Workplane("XY")
+            .workplane(offset=ELEC_WING_H * 0.5)
+            .center(275.0, cav_y)
+            .rect(72.0, 36.0)
+            .extrude(-20.0)
+        )
+
+        wing_final = wing_block.cut(slot).cut(pickup_pocket)
+        wings.add(
+            wing_final,
+            name=f"electric_wing_{'R' if side > 0 else 'L'}",
+            color=cq.Color(0.10, 0.11, 0.13, 1.0),
+        )
+    return wings
+
+
+def build_acoustic_shell() -> cq.Assembly:
+    center_x = 270.0
+    outer_shell = (
+        cq.Workplane("XY")
+        .center(center_x, 0.0)
+        .ellipse(ACOU_LEN * 0.5, ACOU_W * 0.5)
+        .extrude(ACOU_DEPTH, both=True)
+        .edges("|Z")
+        .fillet(18.0)
+    )
+
+    inner_cavity = (
+        cq.Workplane("XY")
+        .center(center_x, 0.0)
+        .ellipse(ACOU_LEN * 0.5 - ACOU_WALL, ACOU_W * 0.5 - ACOU_WALL)
+        .extrude(ACOU_DEPTH - 2 * ACOU_WALL, both=True)
+    )
+
+    # Soundhole on top (+Z) face
+    soundhole = (
+        cq.Workplane("XY")
+        .workplane(offset=ACOU_DEPTH * 0.5)
+        .center(center_x - 35.0, 0.0)
+        .circle(47.0)
+        .extrude(-(ACOU_WALL + 4.0))
+    )
+
+    # Pass-through channel for central carbon spine
+    spine_pass = (
+        cq.Workplane("XY")
+        .center(RAIL_START_X + RAIL_LEN * 0.5, 0.0)
+        .box(
+            RAIL_LEN + 30.0,
+            SPINE_W + 2 * (RAIL_W + TOLERANCE),
+            SPINE_H + 2 * (RAIL_H + TOLERANCE),
+            centered=True,
+        )
+    )
+
+    acoustic_body = outer_shell.cut(inner_cavity).cut(soundhole).cut(spine_pass)
+    assy = cq.Assembly()
+    assy.add(acoustic_body, name="acoustic_shell", color=cq.Color(0.17, 0.18, 0.20, 0.95))
+    return assy
+
+
+def assemble_guitar(mode: str = MODE) -> cq.Assembly:
+    model = build_core_spine()
+    if mode == "electric":
+        model.add(build_electric_wings())
+    elif mode == "acoustic":
+        model.add(build_acoustic_shell())
+    return model
+
+
+if __name__ == "__main__":
+    guitar_assy = assemble_guitar(MODE)
+    compound = guitar_assy.toCompound()
+    cq.exporters.export(compound, f"convertible_guitar_{MODE}.step")
+    cq.exporters.export(compound, f"convertible_guitar_{MODE}.stl")
+    print(f"Exported convertible_guitar_{MODE}.step and .stl")
+
+
+
+from dataclasses import dataclass, field
+from enum import Enum
+import time
+
+
+class GuitarMode(str, Enum):
+    ELECTRIC = "electric"
+    ACOUSTIC = "acoustic"
+    COMPACT_FOLDED = "compact_folded"
+    TRANSITIONING = "transitioning"
+
+
+@dataclass
+class HardwareState:
+    mode: GuitarMode = GuitarMode.ELECTRIC
+    neck_angle_deg: float = 180.0       # 180 = straight/playing, <140 = folded
+    neck_cam_locked: bool = True
+    left_rail_locked: bool = True
+    right_rail_locked: bool = True
+    pogo_bus_connected: bool = True
+    string_tension_kg: float = 68.0     # Typical 6-string set ~65-75 kg
+    max_safe_fold_tension_kg: float = 42.0
+    active_audio_bus: str = "MAGNETIC_HUMBUCKER_PIEZO_BLEND"
+    step_log: list[str] = field(default_factory=list)
+
+
+class FastConversionController:
+    def __init__(self, state: HardwareState):
+        self.state = state
+
+    def _record(self, msg: str) -> None:
+        self.state.step_log.append(f"[{time.strftime('%H:%M:%S')}] {msg}")
+
+    def release_side_modules(self) -> None:
+        """Single-action quarter-turn cam release on left & right rails."""
+        self.state.mode = GuitarMode.TRANSITIONING
+        self.state.left_rail_locked = False
+        self.state.right_rail_locked = False
+        self.state.pogo_bus_connected = False
+        self._record("Disengaged left/right quarter-turn cam latches; pogo bus unseated.")
+
+    def seat_and_lock_module(self, target_mode: GuitarMode) -> bool:
+        """Engages dovetail rails, spring detents, and pogo signal contacts."""
+        if target_mode not in (GuitarMode.ELECTRIC, GuitarMode.ACOUSTIC):
+            raise ValueError("Target module mode must be ELECTRIC or ACOUSTIC.")
+
+        # Verify neck is straight and cam-locked before locking body shell
+        if abs(self.state.neck_angle_deg - 180.0) > 1.0 or not self.state.neck_cam_locked:
+            self._record("ABORT: Neck must be at 180 deg and cam-locked before shell lock.")
+            return False
+
+        self.state.left_rail_locked = True
+        self.state.right_rail_locked = True
+        self.state.pogo_bus_connected = True
+        self.state.mode = target_mode
+
+        if target_mode == GuitarMode.ELECTRIC:
+            self.state.active_audio_bus = "MAGNETIC_PICKUPS + BRIDGE_PIEZO"
+        else:
+            self.state.active_audio_bus = "ACOUSTIC_PIEZO + SOUNDHOLE_CONDENSER"
+
+        self._record(
+            f"Locked {target_mode.value.upper()} module; detents engaged; bus={self.state.active_audio_bus}."
+        )
+        return True
+
+    def fold_neck(self, target_angle_deg: float = 132.0) -> bool:
+        """Folds neck along hinge axis if string tension is within safe hinge limit."""
+        if self.state.string_tension_kg > self.state.max_safe_fold_tension_kg:
+            self._record(
+                f"WARN: String tension ({self.state.string_tension_kg} kg) > "
+                f"{self.state.max_safe_fold_tension_kg} kg limit; detune slightly before folding."
+            )
+            return False
+
+        self.state.neck_cam_locked = False
+        self.state.neck_angle_deg = target_angle_deg
+        self.state.mode = GuitarMode.COMPACT_FOLDED
+        self._record(f"Neck unlocked and folded to {target_angle_deg} deg for compact transport.")
+        return True
+
+    def unfold_and_lock_neck(self) -> None:
+        self.state.neck_angle_deg = 180.0
+        self.state.neck_cam_locked = True
+        self._record("Neck unfolded to 180 deg; alignment dowels seated; cam lever locked.")
+
+
+if __name__ == "__main__":
+    ctrl = FastConversionController(HardwareState())
+    # Fast electric -> acoustic swap
+    ctrl.release_side_modules()
+    ctrl.seat_and_lock_module(GuitarMode.ACOUSTIC)
+
+    # Detune slightly for compact neck fold
+    ctrl.state.string_tension_kg = 35.0
+    ctrl.fold_neck(132.0)
+    ctrl.unfold_and_lock_neck()
+    ctrl.seat_and_lock_module(GuitarMode.ELECTRIC)
+
+    for entry in ctrl.state.step_log:
+        print(entry)
