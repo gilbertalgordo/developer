@@ -1,0 +1,187 @@
+import asyncio
+import logging
+from collections import defaultdict
+from datetime import datetime, timezone
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s"
+)
+
+class CyberDefenseAI:
+    def __init__(self, threshold=20):
+        self.threshold = threshold
+        self.connections = defaultdict(int)
+        self.running = True
+
+    def analyze_event(self, event):
+        source = event.get("source", "unknown")
+        event_type = event.get("type", "unknown")
+
+        self.connections[source] += 1
+
+        if self.connections[source] >= self.threshold:
+            logging.warning(
+                "Potential connection anomaly: %s",
+                source
+            )
+            return {
+                "alert": True,
+                "source": source,
+                "event": event_type,
+                "timestamp": datetime.now(
+                    timezone.utc
+                ).isoformat()
+            }
+
+        return {"alert": False}
+
+    async def monitor(self, event_stream):
+        logging.info("Cyber Defense AI started")
+
+        async for event in event_stream:
+            result = self.analyze_event(event)
+
+            if result["alert"]:
+                await self.raise_alert(result)
+
+    async def raise_alert(self, result):
+        logging.warning("SECURITY ALERT: %s", result)
+
+    def stop(self):
+        self.running = False
+
+
+async def example_events():
+    for i in range(25):
+        yield {
+            "source": "authorized-test-host",
+            "type": "connection_attempt"
+        }
+        await asyncio.sleep(0.1)
+
+
+async def main():
+    system = CyberDefenseAI(threshold=20)
+    await system.monitor(example_events())
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+
+
+
+cd quantum_safe_cyber_defense/backend
+
+pip install -r requirements.txt
+
+uvicorn app.main:app --reload
+
+
+cd quantum_safe_cyber_defense/frontend
+
+npm install
+npm run dev
+
+
+cd quantum_safe_cyber_defense/backend
+
+pytest -q
+
+
+gcloud auth login
+
+gcloud config set project YOUR_PROJECT_ID
+
+export PROJECT_ID="YOUR_PROJECT_ID"
+export REGION="asia-southeast1"
+
+bash infra/deploy.sh
+
+
+
+import asyncio
+import logging
+from collections import defaultdict, deque
+from datetime import datetime, timezone
+from uuid import uuid4
+
+logging.basicConfig(level=logging.INFO)
+
+class QuantumCyberDefense:
+    def __init__(self, threshold=30, window=60):
+        self.threshold = threshold
+        self.window = window
+        self.events = defaultdict(deque)
+        self.alerts = deque(maxlen=10000)
+        self.running = True
+
+    def analyze(self, event):
+        source = event["source"]
+        now = datetime.now(timezone.utc)
+
+        history = self.events[source]
+        history.append((now, event["count"]))
+
+        while history and (now-history[0][0]).total_seconds() > self.window:
+            history.popleft()
+
+        volume = sum(count for _, count in history)
+
+        if volume >= self.threshold:
+            alert = {
+                "id": str(uuid4()),
+                "source": source,
+                "severity": "medium",
+                "type": "TRAFFIC_ANOMALY",
+                "volume": volume,
+                "timestamp": now.isoformat(),
+                "action": "REQUIRES_HUMAN_REVIEW"
+            }
+
+            if not any(
+                a["source"] == source
+                and a["type"] == "TRAFFIC_ANOMALY"
+                and (now - datetime.fromisoformat(
+                    a["timestamp"]
+                )).total_seconds() < self.window
+                for a in self.alerts
+            ):
+                self.alerts.appendleft(alert)
+                logging.warning("SECURITY ALERT: %s", alert)
+
+            return alert
+
+        return None
+
+    async def monitor(self, event_stream):
+        logging.info("24/7 DEFENSIVE MONITOR STARTED")
+
+        while self.running:
+            try:
+                event = await asyncio.wait_for(
+                    event_stream.get(), timeout=5
+                )
+                self.analyze(event)
+            except asyncio.TimeoutError:
+                continue
+
+    def stop(self):
+        self.running = False
+
+
+async def main():
+    system = QuantumCyberDefense()
+
+    queue = asyncio.Queue()
+
+    await queue.put({
+        "source": "authorized-firewall-01",
+        "count": 35
+    })
+
+    await system.monitor(queue)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
