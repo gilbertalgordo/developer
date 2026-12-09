@@ -1,0 +1,385 @@
+       AUTHORIZED NETWORKS
+                |
+         Firewall Sensors
+                |
+         Python Security API
+                |
+       Threat Detection Engine
+                |
+       +--------+---------+
+       |                  |
+  Log Analysis       Anomaly AI
+       |                  |
+       +--------+---------+
+                |
+       Security Event Queue
+                |
+       Human-approved response
+                |
+       Google Cloud Security
+                |
+       React Admin Dashboard
+
+
+
+# quantumshield.py
+# Authorized firewall monitoring service
+
+from datetime import datetime, timezone
+from collections import defaultdict, deque
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+from typing import Literal
+import logging
+import os
+
+app = FastAPI(
+    title="QuantumShield",
+    version="1.0.0"
+)
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("quantumshield")
+
+API_KEY = os.environ.get("QUANTUMSHIELD_API_KEY")
+
+events = deque(maxlen=10000)
+failed_logins = defaultdict(deque)
+alerts = deque(maxlen=5000)
+
+
+class FirewallEvent(BaseModel):
+    source: str
+    event_type: Literal[
+        "login_failed",
+        "login_success",
+        "connection_denied",
+        "connection_allowed"
+    ]
+    severity: int = Field(default=1, ge=1, le=10)
+    timestamp: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+
+
+def detect_threat(event: FirewallEvent):
+    now = datetime.now(timezone.utc)
+
+    if event.event_type == "login_failed":
+        history = failed_logins[event.source]
+        history.append(now)
+
+        while history and (now - history[0]).total_seconds() > 300:
+            history.popleft()
+
+        if len(history) >= 5:
+            return "Repeated authentication failures"
+
+    if event.severity >= 8:
+        return "High-severity security event"
+
+    if event.event_type == "connection_denied":
+        return "Firewall denied a connection"
+
+    return None
+
+
+@app.get("/health")
+def health():
+    return {
+        "status": "operational",
+        "service": "QuantumShield",
+        "time": datetime.now(timezone.utc).isoformat()
+    }
+
+
+@app.post("/events")
+def ingest_event(
+    event: FirewallEvent,
+    authorization: str | None = None
+):
+    if not API_KEY or authorization != f"Bearer {API_KEY}":
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized"
+        )
+
+    events.append(event.model_dump(mode="json"))
+
+    threat = detect_threat(event)
+
+    if threat:
+        alert = {
+            "source": event.source,
+            "description": threat,
+            "severity": event.severity,
+            "detected_at": datetime.now(
+                timezone.utc
+            ).isoformat(),
+            "status": "REQUIRES_REVIEW"
+        }
+
+        alerts.append(alert)
+        logger.warning("Security alert: %s", alert)
+
+    return {
+        "accepted": True,
+        "threat_detected": bool(threat),
+        "description": threat
+    }
+
+
+@app.get("/alerts")
+def get_alerts():
+    return list(alerts)
+
+
+@app.get("/metrics")
+def metrics():
+    return {
+        "events_received": len(events),
+        "alerts_generated": len(alerts),
+        "monitoring": "active"
+    }
+
+
+
+
+import React, { useEffect, useState } from "react";
+
+export default function QuantumShield() {
+  const [metrics, setMetrics] = useState({});
+  const [alerts, setAlerts] = useState([]);
+  const [status, setStatus] = useState("Connecting");
+
+  async function refresh() {
+    try {
+      const [m, a] = await Promise.all([
+        fetch("/api/metrics"),
+        fetch("/api/alerts")
+      ]);
+
+      if (!m.ok || !a.ok) throw new Error();
+
+      setMetrics(await m.json());
+      setAlerts(await a.json());
+      setStatus("Operational");
+    } catch {
+      setStatus("Connection unavailable");
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, 10000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <main className="dashboard">
+      <h1>QuantumShield</h1>
+      <p>24/7 Firewall Security Operations</p>
+
+      <h2>System: {status}</h2>
+
+      <section className="metrics">
+        <article>
+          <h3>Events</h3>
+          <strong>{metrics.events_received ?? 0}</strong>
+        </article>
+
+        <article>
+          <h3>Security Alerts</h3>
+          <strong>{metrics.alerts_generated ?? 0}</strong>
+        </article>
+
+        <article>
+          <h3>Monitoring</h3>
+          <strong>ACTIVE</strong>
+        </article>
+      </section>
+
+      <h2>Threat Intelligence</h2>
+
+      {alerts.map((alert, index) => (
+        <article key={index} className="alert">
+          <h3>{alert.description}</h3>
+          <p>Source: {alert.source}</p>
+          <p>Severity: {alert.severity}</p>
+          <p>Status: {alert.status}</p>
+        </article>
+      ))}
+    </main>
+  );
+}
+
+
+
+AUTHORIZED FIREWALLS
+        |
+        v
+Python Security Agents
+        |
+        v
+Encrypted Event Pipeline
+        |
+        +------> AI Anomaly Detection
+        |
+        +------> Encryption Audit
+        |
+        +------> Firewall Rule Audit
+        |
+        v
+Threat Intelligence Engine
+        |
+        v
+Human Approval Gateway
+        |
+        +------> Incident Response
+        |
+        +------> Security Reports
+        |
+        v
+Google Cloud + React Dashboard
+
+
+
+# quantumshield_x.py
+
+import os
+import time
+import logging
+from collections import defaultdict, deque
+from datetime import datetime, timezone
+
+from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
+
+app = FastAPI(title="QuantumShield X")
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("quantumshield")
+
+API_TOKEN = os.environ["QUANTUMSHIELD_API_TOKEN"]
+
+event_history = defaultdict(deque)
+approval_queue = deque(maxlen=10000)
+MAX_EVENTS = 10000
+
+
+class SecurityEvent(BaseModel):
+    asset_id: str = Field(min_length=1, max_length=100)
+    event_type: str
+    source_id: str
+    severity: int = Field(ge=1, le=10)
+    timestamp: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+
+
+def analyze_event(event):
+    now = time.time()
+    history = event_history[event.source_id]
+
+    history.append(now)
+
+    while history and now - history[0] > 300:
+        history.popleft()
+
+    score = event.severity
+    reasons = []
+
+    if len(history) >= 20:
+        score += 3
+        reasons.append("High event frequency")
+
+    if event.severity >= 8:
+        reasons.append("Critical severity")
+
+    if event.event_type == "authentication_failure":
+        reasons.append("Authentication failure")
+
+    return {
+        "risk_score": min(score, 10),
+        "reasons": reasons,
+        "review_required": score >= 7
+    }
+
+
+@app.get("/health")
+def health():
+    return {
+        "service": "QuantumShield X",
+        "status": "operational",
+        "utc": datetime.now(timezone.utc).isoformat()
+    }
+
+
+@app.post("/security/event")
+def receive_event(
+    event: SecurityEvent,
+    authorization: str = Header(default="")
+):
+    if authorization != f"Bearer {API_TOKEN}":
+        raise HTTPException(401, "Unauthorized")
+
+    if len(event_history) > MAX_EVENTS:
+        raise HTTPException(503, "Event capacity reached")
+
+    analysis = analyze_event(event)
+
+    result = {
+        "asset_id": event.asset_id,
+        "analysis": analysis,
+        "status": "RECEIVED"
+    }
+
+    if analysis["review_required"]:
+        approval_queue.append({
+            **result,
+            "approval_status": "PENDING",
+            "created_at": datetime.now(
+                timezone.utc
+            ).isoformat()
+        })
+
+        logger.warning("Review required: %s", result)
+
+    return result
+
+
+@app.get("/security/reviews")
+def reviews(authorization: str = Header(default="")):
+    if authorization != f"Bearer {API_TOKEN}":
+        raise HTTPException(401, "Unauthorized")
+
+    return list(approval_queue)
+
+
+
+cd backend
+
+python -m venv .venv
+source .venv/bin/activate
+
+pip install -r requirements.txt
+
+export API_TOKEN="your-long-random-secret"
+export ALLOWED_ASSET_IDS="lab-firewall-01"
+
+uvicorn app.main:app --reload --port 8080
+
+
+cd frontend
+
+npm install
+
+VITE_API_BASE_URL=http://localhost:8080 npm run dev
+
+
+cd infra
+
+terraform init
+terraform validate
+terraform plan
+terraform apply
