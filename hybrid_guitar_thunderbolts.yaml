@@ -1,0 +1,704 @@
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+import numpy as np
+
+# Set up figure and blueprint dimensions (16:9 1920x1080 aesthetic)
+fig, ax = plt.subplots(figsize=(19.2, 10.8), dpi=150)
+fig.patch.set_facecolor('#0a1d37')
+ax.set_facecolor('#0a1d37')
+
+# Set coordinate bounds
+ax.set_xlim(0, 1920)
+ax.set_ylim(0, 1080)
+
+# Blueprint background grid
+grid_color_minor = '#122f54'
+grid_color_major = '#1b4172'
+
+for x in range(0, 1920, 20):
+    ax.axvline(x, color=grid_color_minor, linewidth=0.4, alpha=0.5)
+for y in range(0, 1080, 20):
+    ax.axhline(y, color=grid_color_minor, linewidth=0.4, alpha=0.5)
+
+for x in range(0, 1920, 100):
+    ax.axvline(x, color=grid_color_major, linewidth=0.8, alpha=0.6)
+for y in range(0, 1080, 100):
+    ax.axhline(y, color=grid_color_major, linewidth=0.8, alpha=0.6)
+
+# Outer blueprint border frame
+border_outer = patches.Rectangle((20, 20), 1880, 1040, linewidth=2, edgecolor='#4fa3ff', facecolor='none')
+ax.add_patch(border_outer)
+border_inner = patches.Rectangle((26, 26), 1868, 1028, linewidth=0.7, edgecolor='#2b69b5', facecolor='none')
+ax.add_patch(border_inner)
+
+# Colors
+blue_cyan = '#66ccff'
+pure_white = '#ffffff'
+light_blue = '#a6d4ff'
+accent_blue = '#3399ff'
+electric_cyan = '#00ffcc'
+thunder_blue = '#00d2ff'
+
+# -------------------------------------------------------------
+# TOP HEADER & TITLE
+# -------------------------------------------------------------
+ax.text(960, 1032, "HYBRID CARBON FIBER TRANSFORMABLE GUITAR — ELECTRIC / ACOUSTIC CONVERTIBLE",
+        color=pure_white, fontsize=15, fontweight='bold', fontfamily='monospace', ha='center', va='center')
+ax.text(960, 1012, "RAPID MODULAR CONVERSION • FOLDING NECK SYSTEM • QUICK-RELEASE STRINGS • DIGITAL SIDE PANEL & BLUETOOTH 5.4",
+        color=blue_cyan, fontsize=8.5, fontfamily='monospace', ha='center', va='center')
+ax.plot([100, 1820], [995, 995], color='#4fa3ff', linewidth=1.2)
+
+# Helper function to plot technical guitar contours
+def draw_guitar_contour(ax, cx, cy, scale=1.0, color=blue_cyan, lw=1.2, ls='-', alpha=0.85):
+    t = np.linspace(0, 2*np.pi, 200)
+    # Parametric guitar body approximation
+    r = (105 + 25*np.cos(2*t) + 32*np.sin(t) - 15*np.cos(3*t) + 8*np.sin(4*t)) * scale
+    x = cx + r * np.cos(t)
+    y = cy + r * np.sin(t) * 0.95
+    ax.plot(x, y, color=color, linewidth=lw, linestyle=ls, alpha=alpha)
+
+# -------------------------------------------------------------
+# PANEL 01: EXPLODED ASSEMBLY & CONVERSION MECHANISM
+# -------------------------------------------------------------
+ax.text(70, 965, "01 // EXPLODED ASSEMBLY & CONVERSION MECHANISM", color=pure_white, fontsize=10.5, fontweight='bold', fontfamily='monospace')
+ax.plot([70, 520], [955, 955], color=blue_cyan, linewidth=1)
+
+# Central structural core
+core_x, core_y = 290, 780
+draw_guitar_contour(ax, core_x, core_y, scale=1.05, color=blue_cyan, lw=1.3)
+ax.add_patch(patches.Rectangle((core_x - 15, core_y + 15), 35, 18, edgecolor=blue_cyan, facecolor='none', linewidth=1))
+ax.add_patch(patches.Rectangle((core_x - 15, core_y - 15), 35, 18, edgecolor=blue_cyan, facecolor='none', linewidth=1))
+ax.add_patch(patches.Rectangle((core_x - 20, core_y - 50), 45, 20, edgecolor=blue_cyan, facecolor='none', linewidth=1))
+
+# Exploded removable acoustic soundboard shell
+shell_x, shell_y = 135, 840
+draw_guitar_contour(ax, shell_x, shell_y, scale=0.95, color=light_blue, lw=1.0, ls='--')
+ax.add_patch(plt.Circle((shell_x, shell_y + 10), 22, edgecolor=light_blue, facecolor='none', linewidth=1, linestyle='--'))
+ax.text(shell_x - 50, shell_y + 60, "REMOVABLE ACOUSTIC\nSHELL MODULE", color=light_blue, fontsize=6.5, fontfamily='monospace')
+
+# Connecting conversion vector arrows
+ax.annotate("", xy=(core_x - 20, core_y + 20), xytext=(shell_x + 50, shell_y - 15),
+            arrowprops=dict(arrowstyle="<->", color=electric_cyan, lw=1.2, ls=':'))
+ax.text(205, 825, "5-SEC QUICK LATCH", color=electric_cyan, fontsize=6.5, fontfamily='monospace', rotation=-35)
+
+# Neck & Foldable joint
+ax.plot([core_x + 10, core_x + 190], [core_y + 115, core_y + 195], color=blue_cyan, linewidth=1.5)
+ax.plot([core_x + 25, core_x + 200], [core_y + 105, core_y + 185], color=blue_cyan, linewidth=1.5)
+ax.plot([core_x + 35], [core_y + 120], 'o', color=pure_white, markersize=5)
+ax.annotate("QUICK-LOCK HINGE", xy=(core_x + 35, core_y + 120), xytext=(core_x + 20, core_y + 165),
+            arrowprops=dict(arrowstyle="->", color=light_blue, lw=0.8), color=light_blue, fontsize=6.5, fontfamily='monospace')
+
+# -------------------------------------------------------------
+# PANEL 02: CONFIGURATION MODES (ELECTRIC VS ACOUSTIC)
+# -------------------------------------------------------------
+ax.text(710, 965, "02 // CONFIGURATION MODES", color=pure_white, fontsize=10.5, fontweight='bold', fontfamily='monospace')
+ax.plot([710, 1150], [955, 955], color=blue_cyan, linewidth=1)
+
+mode_a_x, mode_a_y = 820, 780
+draw_guitar_contour(ax, mode_a_x, mode_a_y, scale=0.85, color=blue_cyan)
+ax.text(mode_a_x - 90, mode_a_y + 115, "MODE A: ELECTRIC COMPACT", color=pure_white, fontsize=7.5, fontweight='bold', fontfamily='monospace')
+ax.text(mode_a_x - 90, mode_a_y - 110, "• 36mm Slim Core Frame\n• Dual Humbuckers + Piezo\n• Ultra-light Carbon Build", color=light_blue, fontsize=6.5, fontfamily='monospace')
+
+mode_b_x, mode_b_y = 1120, 780
+draw_guitar_contour(ax, mode_b_x, mode_b_y, scale=0.85, color=blue_cyan)
+ax.add_patch(plt.Circle((mode_b_x, mode_b_y + 10), 18, edgecolor=blue_cyan, facecolor='none', linewidth=1.1))
+ax.text(mode_b_x - 90, mode_b_y + 115, "MODE B: FULL ACOUSTIC", color=pure_white, fontsize=7.5, fontweight='bold', fontfamily='monospace')
+ax.text(mode_b_x - 90, mode_b_y - 110, "• Full Resonator Soundbox\n• Natural Acoustic Projection\n• Modular Snap-on Acoustic Body", color=light_blue, fontsize=6.5, fontfamily='monospace')
+
+# Transform arrow
+ax.annotate("", xy=(mode_b_x - 100, mode_b_y), xytext=(mode_a_x + 100, mode_a_y),
+            arrowprops=dict(arrowstyle="<->", color=electric_cyan, lw=1.5))
+ax.text(970, mode_a_y + 12, "INSTANT CONVERSION", color=electric_cyan, fontsize=7, fontfamily='monospace', ha='center', fontweight='bold')
+
+# -------------------------------------------------------------
+# PANEL 03: FOLDABLE NECK & QUICK-CHANGE STRINGS
+# -------------------------------------------------------------
+ax.text(70, 520, "03 // FOLDABLE NECK & QUICK-CHANGE STRINGS", color=pure_white, fontsize=10.5, fontweight='bold', fontfamily='monospace')
+ax.plot([70, 520], [510, 510], color=blue_cyan, linewidth=1)
+
+fold_x, fold_y = 250, 310
+draw_guitar_contour(ax, fold_x, fold_y, scale=0.85, color=blue_cyan)
+
+# Extended position dashed
+ax.plot([fold_x + 10, fold_x + 160], [fold_y + 90, fold_y + 165], color=blue_cyan, linewidth=1.2, linestyle='--', alpha=0.5)
+# Folded position
+ax.plot([fold_x + 15, fold_x - 45], [fold_y + 90, fold_y - 15], color=pure_white, linewidth=1.8)
+ax.plot([fold_x - 45, fold_x - 65], [fold_y - 15, fold_y - 40], color=pure_white, linewidth=1.8)
+ax.annotate("180° FOLDED TRAVEL POSITION", xy=(fold_x - 40, fold_y + 20), xytext=(fold_x - 150, fold_y + 65),
+            arrowprops=dict(arrowstyle="->", color=pure_white, lw=0.9), color=pure_white, fontsize=7, fontfamily='monospace')
+
+# Hinge mechanism Callout
+ax.add_patch(plt.Circle((fold_x + 12, fold_y + 90), 9, edgecolor=electric_cyan, facecolor='none', linewidth=1.3))
+ax.text(fold_x + 26, fold_y + 90, "AUTO-TENSIONING HINGE\nWITH QUICK-RELEASE PIN", color=electric_cyan, fontsize=6.5, fontfamily='monospace')
+
+# String cassette callout
+ax.add_patch(patches.Rectangle((fold_x - 15, fold_y - 45), 32, 18, edgecolor=blue_cyan, facecolor='none', linewidth=1))
+ax.annotate("QUICK-SWAP STRING CASSETTE", xy=(fold_x + 5, fold_y - 40), xytext=(fold_x + 40, fold_y - 85),
+            arrowprops=dict(arrowstyle="->", color=light_blue, lw=0.9), color=light_blue, fontsize=6.5, fontfamily='monospace')
+
+# -------------------------------------------------------------
+# PANEL 04: DIGITAL SIDE PANEL & BLUETOOTH
+# -------------------------------------------------------------
+ax.text(710, 520, "04 // DIGITAL SIDE CONTROL PANEL & BLUETOOTH", color=pure_white, fontsize=10.5, fontweight='bold', fontfamily='monospace')
+ax.plot([710, 1150], [510, 510], color=blue_cyan, linewidth=1)
+
+p_x, p_y = 860, 290
+# Side panel housing
+ax.add_patch(patches.FancyBboxPatch((p_x - 100, p_y - 150), 200, 300, boxstyle="round,pad=8,rounding_size=12",
+                                    edgecolor=blue_cyan, facecolor='#091b33', linewidth=1.5))
+# OLED Display
+ax.add_patch(patches.Rectangle((p_x - 85, p_y - 115), 170, 235, edgecolor='#3399ff', facecolor='#051122', linewidth=1.2))
+
+ax.text(p_x, p_y + 100, "HYBRID SYSTEM v2.4", color=blue_cyan, fontsize=8, fontfamily='monospace', ha='center', fontweight='bold')
+ax.text(p_x, p_y + 80, "MODE: ELECTRIC [ACOUSTIC READY]", color=electric_cyan, fontsize=7, fontfamily='monospace', ha='center')
+
+# Bluetooth status
+ax.add_patch(patches.Rectangle((p_x - 70, p_y + 35), 140, 28, edgecolor=thunder_blue, facecolor='#08203a', linewidth=1))
+ax.text(p_x - 55, p_y + 44, "⚡ BLUETOOTH READY", color=thunder_blue, fontsize=7.5, fontfamily='monospace', fontweight='bold')
+ax.text(p_x + 35, p_y + 44, "• ON", color=electric_cyan, fontsize=7, fontfamily='monospace')
+
+# EQ visualization
+ax.add_patch(patches.Rectangle((p_x - 70, p_y - 45), 140, 65, edgecolor='#1b4172', facecolor='#041020', linewidth=1))
+wx = np.linspace(p_x - 65, p_x + 65, 40)
+wy = p_y - 15 + 15 * np.sin((wx - p_x)/10) * np.cos((wx - p_x)/20)
+ax.plot(wx, wy, color=electric_cyan, linewidth=1.2)
+ax.text(p_x - 65, p_y + 10, "RESONANCE EQ WAVE", color=light_blue, fontsize=6, fontfamily='monospace')
+
+ax.text(p_x - 65, p_y - 72, "BATTERY: 96% (28h)", color=light_blue, fontsize=6.5, fontfamily='monospace')
+ax.text(p_x - 65, p_y - 90, "LATENCY: 2.4ms • 24-BIT AUDIO", color=light_blue, fontsize=6.5, fontfamily='monospace')
+ax.text(p_x - 65, p_y - 105, "DSP PRESET: 'HYBRID NATURAL'", color=electric_cyan, fontsize=6.5, fontfamily='monospace')
+
+# -------------------------------------------------------------
+# PANEL 05: MATERIAL & GRAPHIC SPECIFICATIONS (BLUE THUNDER)
+# -------------------------------------------------------------
+ax.text(1310, 965, "05 // MATERIAL & GRAPHIC SPECIFICATIONS", color=pure_white, fontsize=10.5, fontweight='bold', fontfamily='monospace')
+ax.plot([1310, 1850], [955, 955], color=blue_cyan, linewidth=1)
+
+spec_x, spec_y = 1580, 760
+draw_guitar_contour(ax, spec_x, spec_y, scale=1.1, color=blue_cyan, lw=1.2)
+
+# Blue Thunder Decal graphic overlay
+pts1 = [(spec_x - 100, spec_y + 50), (spec_x - 40, spec_y + 70), (spec_x - 70, spec_y + 20),
+        (spec_x - 10, spec_y + 35), (spec_x - 45, spec_y - 10), (spec_x + 15, spec_y + 5)]
+ax.plot([p[0] for p in pts1], [p[1] for p in pts1], color=thunder_blue, linewidth=1.8)
+
+pts2 = [(spec_x - 80, spec_y - 20), (spec_x - 30, spec_y - 45), (spec_x - 55, spec_y - 65),
+        (spec_x + 10, spec_y - 50), (spec_x - 25, spec_y - 85), (spec_x + 25, spec_y - 70)]
+ax.plot([p[0] for p in pts2], [p[1] for p in pts2], color=electric_cyan, linewidth=1.5)
+
+ax.text(spec_x, spec_y + 135, "BLUE THUNDER GRAPHIC ACCENTS", color=thunder_blue, fontsize=7.5, fontweight='bold', fontfamily='monospace', ha='center')
+ax.text(spec_x, spec_y - 130, "HIGH-MODULUS 3K CARBON FIBER WEAVE", color=light_blue, fontsize=7, fontfamily='monospace', ha='center')
+
+box_spec = patches.FancyBboxPatch((1310, 545), 540, 410, boxstyle="round,pad=10,rounding_size=10",
+                                  edgecolor='#1d487c', facecolor='none', linewidth=1)
+ax.add_patch(box_spec)
+
+# -------------------------------------------------------------
+# BOTTOM DATA SHEET & TITLE BLOCK
+# -------------------------------------------------------------
+meta_y = 150
+ax.plot([50, 1870], [meta_y, meta_y], color=blue_cyan, linewidth=1.1)
+
+ax.text(70, meta_y - 25, "TECHNICAL SPECIFICATION SHEET", color=pure_white, fontsize=9.5, fontweight='bold', fontfamily='monospace')
+
+specs = [
+    ("CHASSIS MATERIAL", "High-Modulus 3K Twill Carbon Fiber Composite"),
+    ("ACOUSTIC SOUNDBOARD", "Acoustic-tuned Ultralight Carbon Resin Shell"),
+    ("FAST-TRANSFORM LOCK", "Magnetic Dual-Rail Mechanical Quick-Latch (<5 sec)"),
+    ("FOLDING MECHANISM", "180-Degree Locking Aerospace Aluminum Hinge"),
+    ("STRING SYSTEM", "Quick-Release String Cassette & Automatic Tension Retainer"),
+    ("DIGITAL INTERFACE", "OLED Touch Display, 24-bit/48kHz DSP, Bluetooth 5.4 Audio"),
+    ("GRAPHICS", "Blue Thunder Lightning Hydrographic Decal & Metallic Inlay"),
+    ("WEIGHT", "Electric Mode: 1.8 kg | Acoustic Convertible Mode: 2.3 kg")
+]
+
+for idx, (lbl, val) in enumerate(specs):
+    ry = meta_y - 50 - idx * 16
+    ax.text(70, ry, f"{lbl:<25} :  {val}", color=light_blue, fontsize=7.2, fontfamily='monospace')
+
+# Blueprint Title Block Bottom Right
+tb_x, tb_y = 1430, 130
+ax.add_patch(patches.Rectangle((tb_x, 35), 440, 110, edgecolor=blue_cyan, facecolor='#091a30', linewidth=1.4))
+ax.plot([tb_x, tb_x + 440], [100, 100], color=blue_cyan, linewidth=1)
+ax.plot([tb_x + 220, tb_x + 220], [35, 100], color=blue_cyan, linewidth=1)
+
+ax.text(tb_x + 10, 120, "PROJECT: NEXT-GEN HYBRID CARBON GUITAR", color=pure_white, fontsize=8, fontweight='bold', fontfamily='monospace')
+ax.text(tb_x + 10, 80, "DWG NO: HCFT-2026-X1", color=light_blue, fontsize=7.2, fontfamily='monospace')
+ax.text(tb_x + 10, 60, "SCALE: 1:4 / METRIC (mm)", color=light_blue, fontsize=7.2, fontfamily='monospace')
+ax.text(tb_x + 230, 80, "APPROVED BY: R&D ENGINEERING", color=light_blue, fontsize=7.2, fontfamily='monospace')
+ax.text(tb_x + 230, 60, "DATE: 2026-12-15", color=light_blue, fontsize=7.2, fontfamily='monospace')
+ax.text(tb_x + 230, 45, "REVISION: REV-04 (PROTOTYPE)", color=electric_cyan, fontsize=7.2, fontfamily='monospace')
+
+ax.axis('off')
+plt.tight_layout()
+plt.savefig('hybrid_carbon_guitar_blueprint.png', bbox_inches='tight', facecolor=fig.get_facecolor(), dpi=150)
+plt.show()
+
+
+
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+from matplotlib.path import Path
+import numpy as np
+
+# ==============================================================================
+# CONFIGURATION & CAD THEME SETUP (16:9 4K Technical Blueprint Render)
+# ==============================================================================
+plt.rcParams['font.family'] = 'monospace'
+fig, ax = plt.subplots(figsize=(24, 13.5), dpi=160)
+fig.patch.set_facecolor('#051224')
+ax.set_facecolor('#051224')
+
+W, H = 2400, 1350
+ax.set_xlim(0, W)
+ax.set_ylim(0, H)
+
+# Color Palette (Cyanotype / Aerospace CAD Theme)
+C_BG        = '#051224'
+C_GRID_MIN  = '#0b2242'
+C_GRID_MAJ  = '#133769'
+C_CYAN      = '#4dc3ff'
+C_BRIGHT    = '#99e6ff'
+C_WHITE     = '#f0f8ff'
+C_THUNDER   = '#00d9ff'
+C_ELEC_GLOW = '#00ffcc'
+C_DIM       = '#ffaa33'  # Dimension & tolerance callout amber
+C_CARBON    = '#102a4d'
+
+# ==============================================================================
+# 1. MULTI-LAYER CAD GRID & OUTER ENGINEERING FRAME
+# ==============================================================================
+for x in range(0, W + 1, 25):
+    ax.axvline(x, color=C_GRID_MIN, lw=0.4, alpha=0.6)
+for y in range(0, H + 1, 25):
+    ax.axhline(y, color=C_GRID_MIN, lw=0.4, alpha=0.6)
+
+for x in range(0, W + 1, 100):
+    ax.axvline(x, color=C_GRID_MAJ, lw=0.8, alpha=0.75)
+for y in range(0, H + 1, 100):
+    ax.axhline(y, color=C_GRID_MAJ, lw=0.8, alpha=0.75)
+
+# Outer & Inner Borders with Alphanumeric Zone Markers
+ax.add_patch(patches.Rectangle((25, 25), W - 50, H - 50, lw=2.2, ec=C_CYAN, fc='none'))
+ax.add_patch(patches.Rectangle((35, 35), W - 70, H - 70, lw=0.8, ec=C_BRIGHT, fc='none'))
+
+zones_x = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
+for i, z in enumerate(zones_x):
+    zx = 35 + (i + 0.5) * ((W - 70) / len(zones_x))
+    ax.text(zx, H - 15, z, color=C_CYAN, fontsize=9, ha='center', va='center', fontweight='bold')
+    ax.text(zx, 13, z, color=C_CYAN, fontsize=9, ha='center', va='center', fontweight='bold')
+    if i > 0:
+        bx = 35 + i * ((W - 70) / len(zones_x))
+        ax.plot([bx, bx], [25, 35], color=C_CYAN, lw=1)
+        ax.plot([bx, bx], [H - 35, H - 25], color=C_CYAN, lw=1)
+
+zones_y = ['1', '2', '3', '4', '5']
+for i, z in enumerate(zones_y):
+    zy = 35 + (i + 0.5) * ((H - 70) / len(zones_y))
+    ax.text(13, zy, z, color=C_CYAN, fontsize=9, ha='center', va='center', fontweight='bold')
+    ax.text(W - 13, zy, z, color=C_CYAN, fontsize=9, ha='center', va='center', fontweight='bold')
+    if i > 0:
+        by = 35 + i * ((H - 70) / len(zones_y))
+        ax.plot([25, 35], [by, by], color=C_CYAN, lw=1)
+        ax.plot([W - 35, W - 25], [by, by], color=C_CYAN, lw=1)
+
+# ==============================================================================
+# 2. GEOMETRIC PRIMITIVES & PARAMETRIC GUITAR CAD FUNCTIONS
+# ==============================================================================
+def get_guitar_body_path(cx, cy, scale=1.0, angle_deg=0.0):
+    """Generates an accurate Bézier spline contour for a modern ergonomic cutaway guitar body."""
+    pts = np.array([
+        [0, -145],     # Tailpiece / Endpin
+        [75, -145],    # Lower bout right curve control
+        [115, -95],    # Lower bout right apex
+        [105, -25],    # Waist right
+        [68, 10],      # Waist indentation
+        [108, 65],     # Lower horn apex (treble cutaway)
+        [82, 115],     # Lower horn inner curve
+        [45, 75],      # Neck pocket treble side
+        [22, 110],     # Neck heel base
+        [-22, 110],    # Neck heel bass side
+        [-52, 145],    # Upper horn apex (bass horn)
+        [-95, 115],    # Upper horn outer curve
+        [-75, 25],     # Upper waist
+        [-115, -45],   # Lower bout left curve
+        [-105, -125],  # Lower bout left base
+        [-55, -145],   # Tailpiece left control
+        [0, -145]      # Close loop
+    ]) * scale
+
+    # Rotate & Translate
+    rad = np.radians(angle_deg)
+    rot = np.array([[np.cos(rad), -np.sin(rad)], [np.sin(rad), np.cos(rad)]])
+    pts = pts @ rot.T + np.array([cx, cy])
+
+    # Smooth periodic cubic interpolation
+    t = np.linspace(0, 1, len(pts))
+    t_fine = np.linspace(0, 1, 300)
+    # Use Fourier / spline smoothing for CAD curves
+    x_smooth = np.interp(t_fine, t, pts[:, 0])
+    y_smooth = np.interp(t_fine, t, pts[:, 1])
+    # Apply Gaussian circular smoothing while preserving sharp cutaway corners
+    kernel = np.array([0.15, 0.2, 0.3, 0.2, 0.15])
+    xs = np.convolve(np.pad(x_smooth, 2, mode='wrap'), kernel, mode='valid')
+    ys = np.convolve(np.pad(y_smooth, 2, mode='wrap'), kernel, mode='valid')
+    return xs, ys
+
+def draw_carbon_weave_fill(ax, cx, cy, rx, ry, spacing=8, alpha=0.25):
+    """Draws subtle 3K twill carbon fiber cross-hatch shading inside a region."""
+    for offset in np.arange(-rx - ry, rx + ry, spacing):
+        x_vals = np.linspace(cx - rx, cx + rx, 20)
+        y_vals = cy + (x_vals - cx) + offset
+        mask = ((x_vals - cx)/rx)**2 + ((y_vals - cy)/ry)**2 <= 0.85
+        if np.any(mask):
+            ax.plot(x_vals[mask], y_vals[mask], color=C_CYAN, lw=0.4, alpha=alpha)
+
+def draw_dimension_line(ax, p1, p2, text, offset=20, color=C_DIM):
+    """Draws an engineering dimension line with extension lines, arrowheads, and tolerance label."""
+    x1, y1 = p1
+    x2, y2 = p2
+    dx, dy = x2 - x1, y2 - y1
+    length = np.hypot(dx, dy)
+    nx, ny = -dy / length * offset, dx / length * offset
+
+    # Extension lines
+    ax.plot([x1, x1 + nx * 1.15], [y1, y1 + ny * 1.15], color=color, lw=0.7, ls=':')
+    ax.plot([x2, x2 + nx * 1.15], [y2, y2 + ny * 1.15], color=color, lw=0.7, ls=':')
+
+    # Main dimension arrow
+    ax.annotate("", xy=(x2 + nx, y2 + ny), xytext=(x1 + nx, y1 + ny),
+                arrowprops=dict(arrowstyle="<->", color=color, lw=1.0))
+
+    # Label
+    mx, my = (x1 + x2)/2 + nx * 1.25, (y1 + y2)/2 + ny * 1.25
+    ax.text(mx, my, text, color=color, fontsize=7, ha='center', va='center',
+            bbox=dict(boxstyle='round,pad=0.15', fc=C_BG, ec='none', alpha=0.85))
+
+def draw_callout(ax, target, text_pos, label, sublabel="", color=C_BRIGHT):
+    """Draws an aerospace leader line with dot anchor and elbow."""
+    tx, ty = target
+    lx, ly = text_pos
+    elbow_x = tx + (25 if lx > tx else -25)
+    ax.plot([tx], [ty], 'o', color=color, markersize=4)
+    ax.plot([tx, elbow_x, lx], [ty, ly, ly], color=color, lw=0.85)
+    ha = 'left' if lx > tx else 'right'
+    ax.text(lx + (5 if ha == 'left' else -5), ly + 3, label, color=C_WHITE,
+            fontsize=7.5, fontweight='bold', ha=ha, va='bottom')
+    if sublabel:
+        ax.text(lx + (5 if ha == 'left' else -5), ly - 2, sublabel, color=color,
+                fontsize=6.5, ha=ha, va='top')
+
+# ==============================================================================
+# 3. MAIN HEADER BANNER
+# ==============================================================================
+ax.text(W/2, H - 62, "PROJECT VALKYRIE-X // TRANSFORMABLE HYBRID CARBON FIBER GUITAR SYSTEM",
+        color=C_WHITE, fontsize=17, fontweight='bold', ha='center', va='center')
+ax.text(W/2, H - 86, "DUAL-MODE ELECTRIC/ACOUSTIC RAPID CONVERSION • 180° FOLDING NECK • QUICK-RELEASE STRING CASSETTE • BLUETOOTH 5.4 DSP PANEL",
+        color=C_CYAN, fontsize=9.5, ha='center', va='center')
+ax.plot([60, W - 60], [H - 105, H - 105], color=C_CYAN, lw=1.5)
+
+# ==============================================================================
+# 4. VIEWPORT 01: EXPLODED ISOMETRIC / ORTHOGRAPHIC CONVERSION ASSEMBLY
+# ==============================================================================
+ax.add_patch(patches.Rectangle((55, 580), 820, 645, lw=1.1, ec=C_GRID_MAJ, fc='#071830', alpha=0.5))
+ax.text(70, 1205, "VIEW 01 // EXPLODED RAPID-CONVERSION ASSEMBLY (ELECTRIC CORE <-> ACOUSTIC SHELL)",
+        color=C_WHITE, fontsize=10, fontweight='bold')
+ax.plot([70, 860], [1193, 1193], color=C_CYAN, lw=1.0)
+
+# A. Central Electric Carbon Skeleton Core
+cx1, cy1 = 440, 860
+bx, by = get_guitar_body_path(cx1, cy1, scale=1.25, angle_deg=-32)
+ax.plot(bx, by, color=C_CYAN, lw=1.8)
+draw_carbon_weave_fill(ax, cx1, cy1, 110, 130, spacing=10, alpha=0.22)
+
+# Dual Humbuckers + Piezo Bridge on Core
+for offset in [-25, 25]:
+    rect = patches.FancyBboxPatch((cx1 - 22 + offset*0.5, cy1 - 15 + offset*0.85), 42, 18,
+                                  boxstyle="round,pad=2", ec=C_ELEC_GLOW, fc='#082240', lw=1.1)
+    t_rot = plt.matplotlib.transforms.Affine2D().rotate_deg_around(cx1, cy1, -32) + ax.transData
+    rect.set_transform(t_rot)
+    ax.add_patch(rect)
+
+# Electric Neck & Headstock
+neck_angle = np.radians(58)
+nx_start, ny_start = cx1 + 75, cy1 + 115
+nx_end, ny_end = nx_start + 220*np.cos(neck_angle), ny_start + 220*np.sin(neck_angle)
+ax.plot([nx_start - 12, nx_end - 9], [ny_start + 8, ny_end + 6], color=C_CYAN, lw=1.6)
+ax.plot([nx_start + 12, nx_end + 9], [ny_start - 8, ny_end - 6], color=C_CYAN, lw=1.6)
+# Frets
+for f in np.linspace(0.1, 0.95, 16):
+    fx = nx_start + f * (nx_end - nx_start)
+    fy = ny_start + f * (ny_end - ny_start)
+    ax.plot([fx - 10, fx + 10], [fy + 7, fy - 7], color=C_BRIGHT, lw=0.7)
+
+# B. Exploded Removable Acoustic Resonator Shell (Offset Upper-Left)
+sx1, sy1 = 215, 1015
+sbx, sby = get_guitar_body_path(sx1, sy1, scale=1.22, angle_deg=-32)
+ax.plot(sbx, sby, color=C_BRIGHT, lw=1.4, ls='--')
+# Acoustic Soundhole + Carbon Rosette
+ax.add_patch(plt.Circle((sx1 + 18, sy1 + 25), 32, ec=C_BRIGHT, fc='none', lw=1.3))
+ax.add_patch(plt.Circle((sx1 + 18, sy1 + 25), 37, ec=C_THUNDER, fc='none', lw=0.8, ls=':'))
+
+# Magnetic Rail Alignment Vectors
+for dx, dy in [(-40, -30), (35, 35), (50, -45)]:
+    ax.annotate("", xy=(cx1 + dx, cy1 + dy), xytext=(sx1 + dx, sy1 + dy),
+                arrowprops=dict(arrowstyle="->", color=C_ELEC_GLOW, lw=1.1, ls='-.'))
+
+# C. Exploded Quick-Swap String Cassette (Offset Lower-Right)
+qx1, qy1 = 620, 710
+ax.add_patch(patches.Rectangle((qx1 - 30, qy1 - 15), 60, 28, angle=-32, ec=C_ELEC_GLOW, fc='#082647', lw=1.3))
+for s in np.linspace(-18, 18, 6):
+    ax.plot([qx1 + s - 80, qx1 + s + 10], [qy1 - s*0.6 - 110, qy1 - s*0.6 + 15], color=C_WHITE, lw=0.6, alpha=0.8)
+
+# Callouts for View 01
+draw_callout(ax, (sx1 - 45, sy1 + 55), (170, 1145), "REMOVABLE ACOUSTIC SHELL", "0.8mm Resonance-Tuned 3K Carbon")
+draw_callout(ax, (cx1 - 55, cy1 - 20), (260, 710), "MAGNETIC RAIL QUICK-LOCK", "4x Neodymium N52 + Cam Latch (<3.5s)")
+draw_callout(ax, (nx_start + 15, ny_start + 20), (490, 1130), "TITANIUM FOLDING HINGE", "Zero-Play Locking Pin + String Retainer")
+draw_callout(ax, (qx1 + 10, qy1), (630, 640), "MODULAR STRING CASSETTE", "Pre-Tensioned Drop-In Bridge Unit")
+
+# Dimensioning
+draw_dimension_line(ax, (cx1 - 125, cy1 - 80), (cx1 + 85, cy1 - 165), "BODY WIDTH: 342.0 ±0.1 mm", offset=-35)
+
+# ==============================================================================
+# 5. VIEWPORT 02: DUAL CONFIGURATION MODES & BLUE THUNDER GRAPHIC LIVERY
+# ==============================================================================
+ax.add_patch(patches.Rectangle((895, 580), 870, 645, lw=1.1, ec=C_GRID_MAJ, fc='#071830', alpha=0.5))
+ax.text(910, 1205, "VIEW 02 // DUAL-MODE TOPOLOGY & 'BLUE THUNDER' HYDROGRAPHIC DECAL SPEC",
+        color=C_WHITE, fontsize=10, fontweight='bold')
+ax.plot([910, 1750], [1193, 1193], color=C_CYAN, lw=1.0)
+
+# Mode A: Electric Stealth Mode
+ma_x, ma_y = 1085, 895
+mx_a, my_a = get_guitar_body_path(ma_x, ma_y, scale=1.15, angle_deg=0)
+ax.plot(mx_a, my_a, color=C_CYAN, lw=1.6)
+ax.plot([ma_x - 12, ma_x - 9], [ma_y + 125, ma_y + 340], color=C_CYAN, lw=1.5)
+ax.plot([ma_x + 12, ma_x + 9], [ma_y + 125, ma_y + 340], color=C_CYAN, lw=1.5)
+# Headstock
+ax.add_patch(patches.Polygon([[ma_x-11, ma_y+340], [ma_x+11, ma_y+340], [ma_x+18, ma_y+405], [ma_x-14, ma_y+415]],
+                             closed=True, ec=C_CYAN, fc='#091e3a', lw=1.3))
+
+# Blue Thunder Lightning Decal Vectors on Body
+thunder_bolts = [
+    [(ma_x - 95, ma_y + 75), (ma_x - 45, ma_y + 40), (ma_x - 68, ma_y + 20), (ma_x - 15, ma_y - 25), (ma_x - 40, ma_y - 45), (ma_x + 15, ma_y - 95)],
+    [(ma_x + 85, ma_y + 40), (ma_x + 40, ma_y + 10), (ma_x + 60, ma_y - 10), (ma_x + 15, ma_y - 55), (ma_x + 35, ma_y - 75), (ma_x - 10, ma_y - 125)],
+    [(ma_x - 75, ma_y - 50), (ma_x - 35, ma_y - 75), (ma_x - 50, ma_y - 90), (ma_x - 15, ma_y - 125)]
+]
+for bolt in thunder_bolts:
+    bx_pts = [p[0] for p in bolt]
+    by_pts = [p[1] for p in bolt]
+    ax.plot(bx_pts, by_pts, color=C_THUNDER, lw=2.2, alpha=0.95)
+    ax.plot(bx_pts, by_pts, color=C_WHITE, lw=0.7, alpha=0.9)
+
+ax.text(ma_x, 680, "CONFIG A: ELECTRIC COMPACT", color=C_WHITE, fontsize=8.5, fontweight='bold', ha='center')
+ax.text(ma_x, 658, "• Chambered 34mm Carbon Core\n• Dual Alnico-V Rail Humbuckers\n• Mass: 1.75 kg (Ultra-Balanced)",
+        color=C_BRIGHT, fontsize=7, ha='center', va='top')
+
+# Mode B: Acoustic Full-Resonance Mode
+mb_x, mb_y = 1555, 895
+mx_b, my_b = get_guitar_body_path(mb_x, mb_y, scale=1.18, angle_deg=0)
+ax.plot(mx_b, my_b, color=C_CYAN, lw=1.8)
+ax.plot(mx_b * 0.96 + mb_x * 0.04, my_b * 0.96 + mb_y * 0.04, color=C_THUNDER, lw=0.8, ls='--')
+ax.plot([mb_x - 12, mb_x - 9], [mb_y + 125, mb_y + 340], color=C_CYAN, lw=1.5)
+ax.plot([mb_x + 12, mb_x + 9], [mb_y + 125, mb_y + 340], color=C_CYAN, lw=1.5)
+ax.add_patch(patches.Polygon([[mb_x-11, mb_y+340], [mb_x+11, mb_y+340], [mb_x+18, mb_y+405], [mb_x-14, mb_y+415]],
+                             closed=True, ec=C_CYAN, fc='#091e3a', lw=1.3))
+
+# Soundhole & Acoustic Bridge
+ax.add_patch(plt.Circle((mb_x, mb_y + 35), 36, ec=C_THUNDER, fc='#040e1c', lw=1.5))
+ax.add_patch(plt.Circle((mb_x, mb_y + 35), 42, ec=C_BRIGHT, fc='none', lw=0.7, ls='--'))
+ax.add_patch(patches.Rectangle((mb_x - 32, mb_y - 68), 64, 16, ec=C_BRIGHT, fc='#0a2547', lw=1.2))
+
+ax.text(mb_x, 680, "CONFIG B: FULL ACOUSTIC CHAMBER", color=C_WHITE, fontsize=8.5, fontweight='bold', ha='center')
+ax.text(mb_x, 658, "• Snap-On Parabolic Soundbox (88mm)\n• Under-Saddle Piezo + Internal Mic\n• Mass: 2.25 kg (104 dB SPL Output)",
+        color=C_BRIGHT, fontsize=7, ha='center', va='top')
+
+# Bidirectional Conversion Arrow
+ax.annotate("", xy=(mb_x - 145, 910), xytext=(ma_x + 145, 910),
+            arrowprops=dict(arrowstyle="<->", color=C_ELEC_GLOW, lw=2.0))
+ax.text((ma_x + mb_x)/2, 932, "SWAP TIME\n< 4.0 SEC", color=C_ELEC_GLOW, fontsize=8,
+        fontweight='bold', ha='center', va='bottom',
+        bbox=dict(boxstyle='round,pad=0.3', fc='#06243b', ec=C_ELEC_GLOW, lw=1))
+
+draw_callout(ax, (ma_x - 65, ma_y + 25), (1245, 1080), "BLUE THUNDER DECAL", "Luminescent Cyan-Blue Anodized Inlay")
+
+# ==============================================================================
+# 6. VIEWPORT 03: FOLDABLE NECK KINEMATICS & COMPACT TRAVEL ENVELOPE
+# ==============================================================================
+ax.add_patch(patches.Rectangle((55, 195), 760, 365, lw=1.1, ec=C_GRID_MAJ, fc='#071830', alpha=0.5))
+ax.text(70, 540, "VIEW 03 // 180° FOLDABLE NECK KINEMATICS & STRING TENSION LOCK",
+        color=C_WHITE, fontsize=10, fontweight='bold')
+ax.plot([70, 800], [528, 528], color=C_CYAN, lw=1.0)
+
+fx, fy = 260, 345
+fbx, fby = get_guitar_body_path(fx, fy, scale=0.95, angle_deg=-90)
+ax.plot(fbx, fby, color=C_CYAN, lw=1.5)
+
+# Ghost Extended Neck
+ax.plot([fx + 115, fx + 340], [fy + 10, fy + 8], color=C_CYAN, lw=1.0, ls=':', alpha=0.5)
+ax.plot([fx + 115, fx + 340], [fy - 10, fy - 8], color=C_CYAN, lw=1.0, ls=':', alpha=0.5)
+
+# Folded Neck (180 deg back over body)
+ax.plot([fx + 115, fx - 105], [fy + 18, fy + 38], color=C_WHITE, lw=1.8)
+ax.plot([fx + 115, fx - 105], [fy + 34, fy + 50], color=C_WHITE, lw=1.8)
+# Folded Headstock
+ax.add_patch(patches.Rectangle((fx - 155, fy + 34), 50, 20, angle=6, ec=C_THUNDER, fc='#091e3a', lw=1.3))
+
+# Folding Arc Vector
+arc = patches.Arc((fx + 115, fy + 10), 170, 170, angle=0, theta1=0, theta2=165, color=C_ELEC_GLOW, lw=1.3, ls='--')
+ax.add_patch(arc)
+ax.annotate("", xy=(fx + 35, fy + 35), xytext=(fx + 45, fy + 55),
+            arrowprops=dict(arrowstyle="->", color=C_ELEC_GLOW, lw=1.4))
+
+# Pivot Gear Detail
+ax.add_patch(plt.Circle((fx + 115, fy + 12), 14, ec=C_ELEC_GLOW, fc='#082647', lw=1.5))
+ax.add_patch(plt.Circle((fx + 115, fy + 12), 5, ec=C_WHITE, fc=C_WHITE))
+
+draw_callout(ax, (fx + 115, fy + 12), (460, 465), "CAM-LOCK PIVOT JOINT", "Maintains ±1.5 Cent Tuning Stability")
+draw_callout(ax, (fx - 65, fy + 42), (460, 395), "FOLDED TRAVEL LENGTH: 510 mm", "Fits Airline Overhead Cabin Spec")
+draw_callout(ax, (fx - 95, fy - 25), (460, 325), "QUICK-RELEASE STRING CLAMP", "Zero-Slack Nut Lock Prevents Tangling")
+
+# ==============================================================================
+# 7. VIEWPORT 04: DIGITAL SIDE GUITAR PANEL & BLUETOOTH 5.4 TELEMETRY HUD
+# ==============================================================================
+ax.add_patch(patches.Rectangle((835, 195), 930, 365, lw=1.1, ec=C_GRID_MAJ, fc='#071830', alpha=0.5))
+ax.text(850, 540, "VIEW 04 // UPPER-BOUT DIGITAL SIDE CONTROL PANEL & BLUETOOTH 5.4 DSP MODULE",
+        color=C_WHITE, fontsize=10, fontweight='bold')
+ax.plot([850, 1750], [528, 528], color=C_CYAN, lw=1.0)
+
+# Side Profile Curve of Upper Bout
+ux = np.linspace(880, 1710, 200)
+uy_top = 485 - 28 * ((ux - 1295)/415)**2
+uy_bot = 235 + 22 * ((ux - 1295)/415)**2
+ax.plot(ux, uy_top, color=C_CYAN, lw=1.8)
+ax.plot(ux, uy_bot, color=C_CYAN, lw=1.8)
+
+# Recessed CNC Aluminum / Carbon Bezel
+bezel = patches.FancyBboxPatch((930, 270), 730, 180, boxstyle="round,pad=6,rounding_size=18",
+                               ec=C_THUNDER, fc='#040f1e', lw=1.8)
+ax.add_patch(bezel)
+
+# OLED Touchscreen Display Area
+oled = patches.Rectangle((955, 288), 440, 144, ec=C_BRIGHT, fc='#020914', lw=1.2)
+ax.add_patch(oled)
+
+# OLED UI Elements
+ax.text(970, 412, "VALKYRIE OS v4.2 // HYBRID DSP ENGINE", color=C_CYAN, fontsize=7.5, fontweight='bold')
+ax.text(1380, 412, "BT 5.4 LE [PAIRED]", color=C_ELEC_GLOW, fontsize=7.5, fontweight='bold', ha='right')
+
+# Real-time Harmonic Spectrum Bars
+bar_x = np.linspace(975, 1185, 18)
+bar_h = [25, 42, 65, 55, 78, 60, 45, 70, 82, 50, 38, 62, 48, 35, 52, 40, 28, 20]
+for bx_i, bh_i in zip(bar_x, bar_h):
+    ax.add_patch(patches.Rectangle((bx_i, 315), 7, bh_i*0.85, ec='none', fc=C_THUNDER, alpha=0.85))
+ax.text(975, 298, "ACOUSTIC BODY IR + PIEZO BLEND: 65% / 35%", color=C_BRIGHT, fontsize=6.5)
+
+# Digital Tuner & Mode Indicator Box
+ax.add_patch(patches.Rectangle((1210, 315), 170, 82, ec=C_GRID_MAJ, fc='#06162b', lw=1))
+ax.text(1295, 376, "CHROMATIC TUNER", color=C_CYAN, fontsize=6.5, ha='center')
+ax.text(1295, 348, "E2  440.0 Hz", color=C_WHITE, fontsize=10, fontweight='bold', ha='center')
+ax.text(1295, 326, "◀  IN TUNE  ▶", color=C_ELEC_GLOW, fontsize=7, fontweight='bold', ha='center')
+
+# Tactile Rotary Encoders & BT Pairing Switch (Right side of bezel)
+encoders = [(1465, 385, "BLEND"), (1555, 385, "TONE/EQ"), (1465, 315, "VOL/GAIN")]
+for ex, ey, elbl in encoders:
+    ax.add_patch(plt.Circle((ex, ey), 22, ec=C_CYAN, fc='#08203d', lw=1.4))
+    ax.add_patch(plt.Circle((ex, ey), 15, ec=C_THUNDER, fc='none', lw=0.8, ls='--'))
+    ax.plot([ex, ex + 10], [ey, ey + 12], color=C_WHITE, lw=1.5)
+    ax.text(ex, ey - 31, elbl, color=C_BRIGHT, fontsize=6.5, ha='center', fontweight='bold')
+
+# Dedicated Bluetooth & Quick-Preset Buttons + USB-C / 1/4" Output
+ax.add_patch(patches.FancyBboxPatch((1535, 300), 42, 28, boxstyle="round,pad=2", ec=C_ELEC_GLOW, fc='#072b38', lw=1.3))
+ax.text(1556, 314, "BT\nPAIR", color=C_ELEC_GLOW, fontsize=6.5, fontweight='bold', ha='center', va='center')
+
+ax.add_patch(patches.Rectangle((1615, 330), 24, 60, ec=C_DIM, fc='#091a30', lw=1.2))
+ax.text(1627, 315, "USB-C\nCHRG/MIDI", color=C_DIM, fontsize=6, ha='center', va='top')
+
+# ==============================================================================
+# 8. VIEWPORT 05: CROSS-SECTIONAL LAYER STACK & ENGINEERING BOM / TITLE BLOCK
+# ==============================================================================
+ax.add_patch(patches.Rectangle((1785, 580), 560, 645, lw=1.1, ec=C_GRID_MAJ, fc='#071830', alpha=0.5))
+ax.text(1800, 1205, "VIEW 05 // CARBON COMPOSITE LAYER STACK",
+        color=C_WHITE, fontsize=10, fontweight='bold')
+ax.plot([1800, 2330], [1193, 1193], color=C_CYAN, lw=1.0)
+
+# Cross-section diagram of Acoustic/Electric sandwich structure
+layers = [
+    ("01. UV GLOSS + BLUE THUNDER DECAL", 1135, 16, C_THUNDER),
+    ("02. 3K TWILL CARBON FIBER SKIN (0.6mm)", 1105, 22, C_CYAN),
+    ("03. NOMEX HONEYCOMB ACOUSTIC CORE", 1065, 32, C_BRIGHT),
+    ("04. INTERNAL CARBON BRACING RIBS", 1030, 24, C_CYAN),
+    ("05. MAGNETIC RAIL & PIEZO BUSBAR", 995, 22, C_ELEC_GLOW),
+    ("06. CHAMBERED ELECTRIC BACKPLATE", 960, 26, C_CYAN),
+]
+for l_name, ly, lh, lcol in layers:
+    ax.add_patch(patches.Rectangle((1820, ly), 220, lh, ec=lcol, fc='#091f3d', lw=1.2))
+    ax.text(2055, ly + lh/2, l_name, color=C_WHITE, fontsize=6.8, va='center')
+
+# Hardware & Electronics Spec Table inside View 05
+ax.text(1800, 915, "SYSTEM TELEMETRY & HARDWARE SPECS", color=C_WHITE, fontsize=9, fontweight='bold')
+ax.plot([1800, 2330], [905, 905], color=C_CYAN, lw=0.9)
+
+tech_specs = [
+    ("SCALE LENGTH", "648 mm (25.5 in) / 24 Stainless Frets"),
+    ("NECK PROFILE", "Asymmetric Carbon C-Shape, 12\"-16\" Radius"),
+    ("CONVERT TIME", "3.8 Seconds (Tool-Free Magnetic Latch)"),
+    ("STRING SYSTEM", "Quick-Swap Ball-End Locking Cassette"),
+    ("PICKUPS", "2x Custom Rail Humbuckers + Hex Piezo"),
+    ("WIRELESS", "Bluetooth 5.4 aptX Lossless (2.1ms Latency)"),
+    ("BATTERY", "4200 mAh LiFePO4 (32 Hrs Continuous Play)"),
+    ("FINISH", "Matte 3K Carbon + Blue Thunder Graphic"),
+]
+for i, (k, v) in enumerate(tech_specs):
+    sy = 880 - i * 34
+    ax.text(1800, sy, k, color=C_CYAN, fontsize=7.2, fontweight='bold')
+    ax.text(1945, sy, f": {v}", color=C_WHITE, fontsize=7.0)
+    ax.plot([1800, 2330], [sy - 12, sy - 12], color=C_GRID_MAJ, lw=0.5)
+
+# Bottom Engineering Title Block (Lower Right)
+ax.add_patch(patches.Rectangle((1785, 195), 560, 365, lw=1.4, ec=C_CYAN, fc='#06162b'))
+ax.plot([1785, 2345], [490, 490], color=C_CYAN, lw=1.1)
+ax.plot([1785, 2345], [415, 415], color=C_CYAN, lw=1.1)
+ax.plot([1785, 2345], [340, 340], color=C_CYAN, lw=1.1)
+ax.plot([1785, 2345], [265, 265], color=C_CYAN, lw=1.1)
+ax.plot([2065, 2065], [195, 415], color=C_CYAN, lw=1.1)
+
+ax.text(2065, 525, "AEROSPACE MUSICAL INSTRUMENTS DIVISION", color=C_WHITE, fontsize=9.5, fontweight='bold', ha='center')
+ax.text(2065, 505, "MODULAR TRANSFORMABLE GUITAR ARCHITECTURE", color=C_THUNDER, fontsize=8, ha='center')
+
+ax.text(1800, 465, "TITLE:", color=C_CYAN, fontsize=7)
+ax.text(1800, 435, "HYBRID CARBON FIBER ELECTRIC/ACOUSTIC GUITAR", color=C_WHITE, fontsize=8.5, fontweight='bold')
+
+ax.text(1800, 390, "DWG NO:", color=C_CYAN, fontsize=7)
+ax.text(1800, 362, "VLK-CF2026-REV09", color=C_WHITE, fontsize=8.5, fontweight='bold')
+
+ax.text(2080, 390, "TOLERANCE:", color=C_CYAN, fontsize=7)
+ax.text(2080, 362, "±0.05 mm (CNC CARBON)", color=C_DIM, fontsize=8, fontweight='bold')
+
+ax.text(1800, 315, "SCALE:", color=C_CYAN, fontsize=7)
+ax.text(1800, 287, "1:4 & 1:1 DETAIL", color=C_WHITE, fontsize=8)
+
+ax.text(2080, 315, "DATE:", color=C_CYAN, fontsize=7)
+ax.text(2080, 287, "2026-12-15", color=C_WHITE, fontsize=8)
+
+ax.text(1800, 240, "MATERIAL:", color=C_CYAN, fontsize=7)
+ax.text(1800, 212, "3K CARBON / TI-6AL-4V", color=C_BRIGHT, fontsize=8)
+
+ax.text(2080, 240, "STATUS:", color=C_CYAN, fontsize=7)
+ax.text(2080, 212, "APPROVED FOR PROTO", color=C_ELEC_GLOW, fontsize=8, fontweight='bold')
+
+# Bottom Left Engineering Notes Strip
+ax.add_patch(patches.Rectangle((55, 55), 2290, 120, lw=1.1, ec=C_GRID_MAJ, fc='#071830', alpha=0.65))
+ax.text(75, 152, "GENERAL MANUFACTURING & ASSEMBLY NOTES:", color=C_WHITE, fontsize=8.5, fontweight='bold')
+notes = [
+    "1. ALL CARBON FIBER SHELLS AUTOCLAVE-CURED AT 135°C / 6 BAR FOR MAXIMUM ACOUSTIC RESONANCE AND TORSIONAL RIGIDITY.",
+    "2. QUICK-RELEASE STRING CASSETTE ENGAGES AUTOMATICALLY WITH PIEZO SADDLE CONTACTS UPON LATCH CLOSURE.",
+    "3. DIGITAL SIDE PANEL SEALED TO IP54 RATING; SUPPORTS OTA FIRMWARE UPDATES AND CUSTOM ACOUSTIC BODY IR LOADING VIA BLUETOOTH 5.4.",
+    "4. BLUE THUNDER DECAL APPLIED UNDER MATTE FLUOROPOLYMER CLEARCOAT FOR ABRASION RESISTANCE."
+]
+for idx, note in enumerate(notes):
+    ax.text(75, 130 - idx * 18, note, color=C_BRIGHT, fontsize=7.2)
+
+ax.axis('off')
+plt.tight_layout(pad=0.5)
+plt.savefig('valkyrie_hybrid_carbon_guitar_cad_blueprint.png', dpi=200, facecolor=C_BG)
+plt.show()
