@@ -1,0 +1,3330 @@
+```html
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HYDRO-TWIN 3D/2D // Laguna de Bay – Pacific Ocean Trans-Basin Digital Twin</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Three.js (r128) & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        twin: {
+                            bg: '#060b14',
+                            surface: '#0d1526',
+                            cyan: '#00f0ff',
+                            emerald: '#10b981',
+                            amber: '#f59e0b',
+                            crimson: '#ef4444'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            width: 100%;
+            background-color: #060b14;
+            color: #e2e8f0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Carbon-fiber subtle micro-grid background */
+        .carbon-bg {
+            background-color: #060b14;
+            background-image: 
+                radial-gradient(rgba(0, 240, 255, 0.06) 1px, transparent 0),
+                radial-gradient(rgba(16, 185, 129, 0.04) 1px, #060b14 0);
+            background-size: 24px 24px;
+            background-position: 0 0, 12px 12px;
+        }
+
+        /* Glassmorphic Engineering HUD Panels */
+        .hud-panel {
+            background: rgba(13, 21, 38, 0.86);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(0, 240, 255, 0.22);
+            box-shadow: 0 10px 35px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        }
+
+        .hud-subcard {
+            background: rgba(6, 11, 20, 0.78);
+            border: 1px solid rgba(51, 65, 85, 0.7);
+        }
+
+        /* Custom Scrollbars */
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-track { background: rgba(6, 11, 20, 0.8); }
+        ::-webkit-scrollbar-thumb { background: rgba(0, 240, 255, 0.35); border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(0, 240, 255, 0.65); }
+
+        /* Viewports */
+        #viewport-3d, #viewport-2d {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+        #three-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            outline: none;
+        }
+        #map-2d {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            background: #060b14;
+        }
+
+        /* Animated Flow Polylines in Leaflet */
+        @keyframes flowEast {
+            0% { stroke-dashoffset: 48; }
+            100% { stroke-dashoffset: 0; }
+        }
+        .flow-line-east {
+            stroke-dasharray: 12 12;
+            animation: flowEast 1.3s linear infinite;
+        }
+        .flow-line-paused {
+            animation-play-state: paused !important;
+            opacity: 0.3;
+        }
+
+        /* Leaflet Overrides */
+        .leaflet-control-zoom {
+            border: 1px solid rgba(0, 240, 255, 0.3) !important;
+            border-radius: 10px !important;
+            overflow: hidden;
+        }
+        .leaflet-control-zoom a {
+            background: rgba(13, 21, 38, 0.92) !important;
+            color: #00f0ff !important;
+            border-bottom: 1px solid rgba(0, 240, 255, 0.2) !important;
+        }
+        .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+            background: rgba(13, 21, 38, 0.95) !important;
+            color: #f1f5f9 !important;
+            border: 1px solid rgba(0, 240, 255, 0.4) !important;
+            border-radius: 12px !important;
+        }
+        .leaflet-control-attribution {
+            background: rgba(6, 11, 20, 0.75) !important;
+            color: #64748b !important;
+            font-size: 9px !important;
+        }
+
+        /* Custom Range Sliders */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+            width: 100%;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 14px;
+            width: 14px;
+            border-radius: 50%;
+            background: #00f0ff;
+            cursor: pointer;
+            margin-top: -4px;
+            box-shadow: 0 0 10px rgba(0, 240, 255, 0.85);
+            border: 2px solid #060b14;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 5px;
+            cursor: pointer;
+            background: rgba(30, 41, 59, 0.95);
+            border-radius: 999px;
+            border: 1px solid rgba(0, 240, 255, 0.25);
+        }
+
+        /* 3D Floating HTML Labels */
+        .label-3d {
+            position: absolute;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            padding: 2px 6px;
+            border-radius: 5px;
+            background: rgba(6, 11, 20, 0.78);
+            border: 1px solid rgba(0, 240, 255, 0.35);
+            color: #e2e8f0;
+            white-space: nowrap;
+            text-shadow: 0 1px 3px #000;
+            transition: opacity 0.2s;
+        }
+
+        /* Pulsing Beacon */
+        .beacon-ring {
+            position: absolute;
+            width: 26px;
+            height: 26px;
+            border-radius: 9999px;
+            animation: pulseRing 2.2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        @keyframes pulseRing {
+            0% { transform: scale(0.5); opacity: 0.9; }
+            85%, 100% { transform: scale(1.75); opacity: 0; }
+        }
+    </style>
+</head>
+<body class="carbon-bg relative select-none">
+
+    <!-- ===================================================================== -->
+    <!-- DUAL-ENGINE VIEWPORT CONTAINER (3D WEBGL + 2D LEAFLET GIS)            -->
+    <!-- ===================================================================== -->
+    <main id="dual-stage" class="fixed inset-0 z-0 flex">
+        <!-- 3D Digital Twin Viewport -->
+        <div id="viewport-3d" class="relative h-full w-full transition-all duration-300">
+            <canvas id="three-canvas"></canvas>
+            <!-- 3D Floating Spatial Annotations Container -->
+            <div id="labels-3d-container" class="absolute inset-0 pointer-events-none overflow-hidden z-10"></div>
+            
+            <!-- 3D Camera & Cutaway Preset Floating Bar -->
+            <div class="absolute top-20 left-1/2 -translate-x-1/2 z-20 hud-panel rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 max-w-[95vw] overflow-x-auto">
+                <span class="text-[10px] font-mono text-slate-400 uppercase px-1 hidden sm:inline">3D CAM:</span>
+                <button onclick="setCameraPreset('overview')" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 whitespace-nowrap">Overview</button>
+                <button onclick="setCameraPreset('cutaway')" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap">Sierra Cutaway</button>
+                <button onclick="setCameraPreset('intake')" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap">West Intake</button>
+                <button onclick="setCameraPreset('outfall')" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap">Pacific Outfall</button>
+                <button onclick="setCameraPreset('pasig')" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap">Pasig-Napindan</button>
+                <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
+                <button id="btn-xray" onclick="toggleSubsurfaceXray()" class="px-2 py-1 rounded-lg text-[11px] font-mono bg-amber-500/20 text-amber-300 border border-amber-400/40 whitespace-nowrap flex items-center gap-1">
+                    <i data-lucide="scan" class="w-3 h-3"></i> X-Ray Strata
+                </button>
+            </div>
+        </div>
+
+        <!-- 2D Tactical GIS Map Viewport -->
+        <div id="viewport-2d" class="hidden relative h-full w-full border-l border-cyan-500/30 transition-all duration-300">
+            <div id="map-2d"></div>
+            
+            <!-- 2D Basemap & Measure Toolbar -->
+            <div class="absolute top-20 left-1/2 -translate-x-1/2 z-20 hud-panel rounded-xl px-2.5 py-1.5 flex items-center gap-1.5">
+                <button id="bm-dark" onclick="set2DBasemap('dark')" class="px-2 py-1 rounded-lg text-[11px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-400/40">Tactical</button>
+                <button id="bm-sat" onclick="set2DBasemap('satellite')" class="px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white">Satellite</button>
+                <button id="bm-topo" onclick="set2DBasemap('terrain')" class="px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white">Topo</button>
+                <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
+                <button id="btn-measure" onclick="toggleMeasureTool()" class="px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-cyan-300 flex items-center gap-1">
+                    <i data-lucide="ruler" class="w-3 h-3"></i> <span id="measure-label">Measure</span>
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- TOP COMMAND HEADER HUD                                                -->
+    <!-- ===================================================================== -->
+    <header class="fixed top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- Brand & Basin Telemetry ID -->
+        <div class="hud-panel rounded-xl px-3.5 py-2 flex items-center gap-3 pointer-events-auto">
+            <div class="w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center shrink-0 shadow-[0_0_15px_rgba(0,240,255,0.2)]">
+                <i data-lucide="cpu" class="w-5 h-5 text-cyan-400"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span class="text-[10px] font-mono uppercase tracking-widest text-cyan-400">DUAL-ENGINE GIS // LUZON TRANS-BASIN DIGITAL TWIN</span>
+                </div>
+                <h1 class="text-xs sm:text-sm md:text-base font-bold text-white tracking-tight">
+                    Laguna de Bay – Pacific Ocean Hydrodynamic Interconnection
+                </h1>
+            </div>
+        </div>
+
+        <!-- Engine Mode Switcher & Report Export -->
+        <div class="hud-panel rounded-xl p-1.5 flex items-center gap-1.5 pointer-events-auto">
+            <div class="flex bg-slate-950/90 p-0.5 rounded-lg border border-slate-800">
+                <button id="mode-3d" onclick="switchViewMode('3d')" class="px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-cyan-500/25 text-cyan-300 border border-cyan-400/40 transition flex items-center gap-1">
+                    <i data-lucide="box" class="w-3.5 h-3.5"></i> 3D Twin
+                </button>
+                <button id="mode-split" onclick="switchViewMode('split')" class="hidden md:flex px-2.5 py-1 rounded-md text-xs font-mono font-semibold text-slate-400 hover:text-white transition items-center gap-1">
+                    <i data-lucide="columns" class="w-3.5 h-3.5"></i> Split 3D/2D
+                </button>
+                <button id="mode-2d" onclick="switchViewMode('2d')" class="px-2.5 py-1 rounded-md text-xs font-mono font-semibold text-slate-400 hover:text-white transition flex items-center gap-1">
+                    <i data-lucide="map" class="w-3.5 h-3.5"></i> 2D GIS
+                </button>
+            </div>
+
+            <div class="h-5 w-[1px] bg-slate-700 mx-0.5"></div>
+
+            <!-- Export Engineering Report -->
+            <button onclick="exportTelemetryReport()" title="Download JSON & CSV Telemetry Snapshot" class="px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/40 transition flex items-center gap-1.5">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">Export Report</span>
+            </button>
+
+            <!-- Mobile Drawer Toggle -->
+            <button onclick="toggleMobileDrawers()" class="lg:hidden p-1.5 rounded-lg bg-slate-800 text-cyan-300 border border-cyan-400/30">
+                <i data-lucide="sliders" class="w-4 h-4"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- LEFT HUD: HYDRODYNAMIC PHYSICS SOLVER & BOUNDARY CONDITIONS           -->
+    <!-- ===================================================================== -->
+    <aside id="left-drawer" class="fixed top-20 left-3 z-20 w-[calc(100vw-24px)] sm:w-80 max-h-[calc(100vh-255px)] overflow-y-auto hud-panel rounded-xl p-3.5 flex flex-col gap-3 transition-transform duration-300">
+        
+        <!-- Operating Mode Selector -->
+        <div>
+            <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[10px] font-mono font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                    <i data-lucide="settings-2" class="w-3.5 h-3.5"></i> System Operating Mode
+                </span>
+                <span id="op-badge" class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">GRAVITY RELIEF</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1 bg-slate-950/90 p-1 rounded-lg border border-slate-800 text-[10px] font-mono">
+                <button id="op-flood" onclick="setOperatingMode('flood')" class="py-1.5 px-1 rounded bg-cyan-500/25 text-cyan-300 border border-cyan-400/40 font-semibold">Flood Relief</button>
+                <button id="op-hydro" onclick="setOperatingMode('hydro')" class="py-1.5 px-1 rounded text-slate-400 hover:text-white">Pumped Hydro</button>
+                <button id="op-lock" onclick="setOperatingMode('lock')" class="py-1.5 px-1 rounded text-slate-400 hover:text-white">Salinity Lock</button>
+            </div>
+        </div>
+
+        <!-- Tunnel Geometry & Structural Parameters -->
+        <div class="hud-subcard rounded-lg p-2.5 space-y-2.5">
+            <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-semibold flex justify-between">
+                <span>TBM Conduit Geometry</span>
+                <span class="text-cyan-400">L = 34.8 km</span>
+            </div>
+
+            <!-- Tunnel Diameter -->
+            <div>
+                <div class="flex justify-between text-[11px] mb-0.5">
+                    <span class="text-slate-300">TBM Bore Diameter (D):</span>
+                    <span id="val-diameter" class="font-mono font-bold text-cyan-300">14.0 m</span>
+                </div>
+                <input id="inp-diameter" type="range" min="8" max="18" step="0.5" value="14.0" oninput="recomputeHydraulics()">
+            </div>
+
+            <!-- Parallel Bores & Lining Roughness -->
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="text-[10px] text-slate-400 block mb-1">Parallel Bores:</label>
+                    <select id="inp-bores" onchange="recomputeHydraulics()" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white focus:border-cyan-400 outline-none">
+                        <option value="1">1 Bore (Single)</option>
+                        <option value="2" selected>2 Bores (Twin)</option>
+                        <option value="3">3 Bores (Triple)</option>
+                        <option value="4">4 Bores (Quad)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="text-[10px] text-slate-400 block mb-1">Manning's Lining (n):</label>
+                    <select id="inp-roughness" onchange="recomputeHydraulics()" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white focus:border-cyan-400 outline-none">
+                        <option value="0.011">Steel (n=0.011)</option>
+                        <option value="0.013" selected>Precast (n=0.013)</option>
+                        <option value="0.018">Shotcrete (n=0.018)</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- Basin Boundary Conditions -->
+        <div class="hud-subcard rounded-lg p-2.5 space-y-2.5">
+            <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-semibold">
+                Basin Boundary Conditions
+            </div>
+
+            <!-- Laguna Lake Stage -->
+            <div>
+                <div class="flex justify-between text-[11px] mb-0.5">
+                    <span class="text-slate-300">Laguna Lake Stage:</span>
+                    <span id="val-lake" class="font-mono font-bold text-cyan-300">12.60 m ASL</span>
+                </div>
+                <input id="inp-lake" type="range" min="10.0" max="15.0" step="0.1" value="12.6" oninput="recomputeHydraulics()">
+            </div>
+
+            <!-- Pacific Ocean Tide / Surge -->
+            <div>
+                <div class="flex justify-between text-[11px] mb-0.5">
+                    <span class="text-slate-300">Lamon Bay Tide / Surge:</span>
+                    <span id="val-tide" class="font-mono font-bold text-sky-300">+0.40 m MSL</span>
+                </div>
+                <input id="inp-tide" type="range" min="-0.8" max="2.5" step="0.1" value="0.4" oninput="recomputeHydraulics()">
+            </div>
+
+            <!-- Monsoon Rainfall Inflow -->
+            <div>
+                <div class="flex justify-between text-[11px] mb-0.5">
+                    <span class="text-slate-300">Basin Monsoon Inflow:</span>
+                    <span id="val-inflow" class="font-mono font-bold text-amber-300">2,800 m³/s</span>
+                </div>
+                <input id="inp-inflow" type="range" min="500" max="6500" step="100" value="2800" oninput="recomputeHydraulics()">
+            </div>
+        </div>
+
+        <!-- Real-Time Physics Solver Telemetry Grid -->
+        <div class="grid grid-cols-2 gap-1.5 font-mono">
+            <div class="hud-subcard p-2 rounded-lg border-l-2 border-l-cyan-400">
+                <div class="text-[9px] text-slate-400 uppercase">Spillway Discharge Q</div>
+                <div id="out-q" class="text-sm font-bold text-cyan-300">1,642 m³/s</div>
+                <div id="out-vel" class="text-[9px] text-slate-400">V = 5.33 m/s</div>
+            </div>
+            <div class="hud-subcard p-2 rounded-lg border-l-2 border-l-emerald-400">
+                <div class="text-[9px] text-slate-400 uppercase">Lake Drawdown Rate</div>
+                <div id="out-drawdown" class="text-sm font-bold text-emerald-300">-0.64 cm/hr</div>
+                <div id="out-net" class="text-[9px] text-slate-400">Net: -1,158 m³/s</div>
+            </div>
+            <div class="hud-subcard p-2 rounded-lg border-l-2 border-l-amber-400">
+                <div class="text-[9px] text-slate-400 uppercase">Head Loss / Hydro Power</div>
+                <div id="out-headloss" class="text-sm font-bold text-amber-300">8.42 m ΔH</div>
+                <div id="out-power" class="text-[9px] text-amber-400/90">62.4 MW Potential</div>
+            </div>
+            <div class="hud-subcard p-2 rounded-lg border-l-2 border-l-purple-400">
+                <div class="text-[9px] text-slate-400 uppercase">Flow Regime (Re / Fr)</div>
+                <div id="out-reynolds" class="text-sm font-bold text-purple-300">Re 6.2×10⁷</div>
+                <div id="out-froude" class="text-[9px] text-slate-400">Fr = 0.45 (Subcrit)</div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ===================================================================== -->
+    <!-- RIGHT HUD: 24-HR TYPHOON HYDROGRAPH SIMULATOR & NODE INSPECTOR        -->
+    <!-- ===================================================================== -->
+    <aside id="right-drawer" class="hidden lg:flex fixed top-20 right-3 z-20 w-80 max-h-[calc(100vh-255px)] overflow-y-auto hud-panel rounded-xl p-3.5 flex-col gap-3">
+        
+        <!-- 24-Hour Typhoon Hydrograph Simulator -->
+        <div>
+            <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                    <i data-lucide="cloud-rain" class="w-3.5 h-3.5"></i> 24-Hr Typhoon Ondoy/Habagat Sim
+                </span>
+                <button id="btn-sim-play" onclick="toggleHydrographSim()" class="px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-400/40 text-[10px] font-mono flex items-center gap-1">
+                    <i id="sim-play-icon" data-lucide="play" class="w-3 h-3"></i> <span id="sim-play-text">Run 24h</span>
+                </button>
+            </div>
+
+            <div class="hud-subcard rounded-lg p-2 space-y-2">
+                <div class="relative w-full h-32 bg-slate-950 rounded border border-slate-800 overflow-hidden">
+                    <canvas id="hydrograph-canvas" class="w-full h-full block"></canvas>
+                </div>
+                <div>
+                    <div class="flex justify-between text-[10px] font-mono text-slate-400 mb-0.5">
+                        <span>Storm Timeline: <strong id="sim-hour-lbl" class="text-white">T+06:00 hr</strong></span>
+                        <span id="sim-peak-lbl" class="text-amber-300">Peak Inflow: 5,400 m³/s</span>
+                    </div>
+                    <input id="sim-scrubber" type="range" min="0" max="24" step="0.5" value="6" oninput="scrubHydrograph(this.value)">
+                </div>
+                <div class="flex items-center justify-between text-[9px] font-mono text-slate-400 pt-0.5 border-t border-slate-800/80">
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Inflow</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-cyan-400"></span>Pacific Q</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Lake Stage</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Geological & Infrastructure Sector Inspector -->
+        <div class="hud-subcard rounded-lg p-2.5 space-y-2">
+            <div class="flex items-center justify-between">
+                <span id="insp-tag" class="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">EAST BAY INTAKE</span>
+                <span id="insp-elev" class="text-[10px] font-mono text-amber-300">+11.5m ASL</span>
+            </div>
+            <h2 id="insp-title" class="text-xs font-bold text-white">Siniloan–Pililla Deep Intake Portal</h2>
+            <p id="insp-desc" class="text-[11px] text-slate-300 leading-relaxed">
+                Multi-bay radial intake gates with trash-rack screens and sediment settling basin on Laguna East Bay, feeding twin deep-rock TBM bores toward Lamon Bay.
+            </p>
+            <div class="grid grid-cols-2 gap-1.5 text-[10px] font-mono pt-1">
+                <div class="bg-slate-950 p-1.5 rounded border border-slate-800">
+                    <span class="text-slate-500 block text-[8px]">COORDINATES</span>
+                    <span id="insp-coords" class="text-slate-200">14.428°N, 121.432°E</span>
+                </div>
+                <div class="bg-slate-950 p-1.5 rounded border border-slate-800">
+                    <span class="text-slate-500 block text-[8px]">GEOLOGY / FAULT</span>
+                    <span id="insp-geo" class="text-emerald-300">Alluvial / Basalt</span>
+                </div>
+            </div>
+
+            <!-- Sector Jump Pills -->
+            <div class="flex flex-wrap gap-1 pt-1" id="sector-pills"></div>
+        </div>
+
+        <!-- 2D Layer Visibility Matrix -->
+        <div class="hud-subcard rounded-lg p-2.5 space-y-1.5 text-[11px]">
+            <div class="text-[10px] font-mono uppercase text-slate-400 font-semibold">GIS Sub-Basin & Fault Layers</div>
+            <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-slate-300">5 Watershed Sub-Basin Polygons</span>
+                <input type="checkbox" checked onchange="toggle2DGroup('basins', this.checked)" class="accent-cyan-400">
+            </label>
+            <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-slate-300">Active Fault Lines (VFS & PFZ)</span>
+                <input type="checkbox" checked onchange="toggle2DGroup('faults', this.checked)" class="accent-crimson-500">
+            </label>
+            <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-slate-300">Trans-Basin Tunnel & Flow Vectors</span>
+                <input type="checkbox" checked onchange="toggle2DGroup('tunnel', this.checked)" class="accent-cyan-400">
+            </label>
+        </div>
+    </aside>
+
+    <!-- ===================================================================== -->
+    <!-- BOTTOM HUD: LONGITUDINAL GEOLOGICAL & HYDRAULIC GRADE LINE (HGL)      -->
+    <!-- ===================================================================== -->
+    <section class="fixed bottom-3 left-3 right-3 z-20 hud-panel rounded-xl p-2.5 flex flex-col gap-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <i data-lucide="activity" class="w-4 h-4 text-cyan-400"></i>
+                <h3 class="text-[11px] font-mono font-bold uppercase tracking-wider text-white">
+                    Longitudinal Geological Profile, Fault Crossings & Hydraulic Grade Line (HGL) — 62 km Transect
+                </h3>
+            </div>
+            <div class="flex items-center gap-3 text-[10px] font-mono">
+                <span class="flex items-center gap-1 text-amber-300"><span class="w-2.5 h-0.5 bg-amber-400 inline-block"></span>Sierra Madre DEM</span>
+                <span class="flex items-center gap-1 text-cyan-300"><span class="w-2.5 h-0.5 bg-cyan-400 inline-block"></span>TBM Tunnel</span>
+                <span class="flex items-center gap-1 text-emerald-300"><span class="w-2.5 h-0.5 border-t border-dashed border-emerald-400 inline-block"></span>Hydraulic Grade Line (HGL)</span>
+                <span class="hidden sm:flex items-center gap-1 text-red-400"><span class="w-2 h-2 bg-red-500/50 border border-red-400 inline-block"></span>Fault Zones</span>
+            </div>
+        </div>
+
+        <div class="relative w-full h-28 sm:h-32 bg-slate-950/95 rounded-lg border border-slate-800 overflow-hidden">
+            <canvas id="hgl-canvas" class="w-full h-full block cursor-crosshair"></canvas>
+            <div id="hgl-tooltip" class="hidden absolute top-1.5 right-2 bg-slate-900/95 border border-cyan-400/50 rounded px-2.5 py-1 text-[10px] font-mono text-slate-200 pointer-events-none shadow-lg">
+                Chainage: <span id="tt-km" class="text-cyan-300">0.0 km</span> | DEM: <span id="tt-dem" class="text-amber-300">0 m</span> | HGL: <span id="tt-hgl" class="text-emerald-300">0.0 m</span> | Strata: <span id="tt-rock" class="text-purple-300">Basalt</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- Notification Toast for Exports / Measurements -->
+    <div id="toast-box" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden bg-slate-900/95 border border-emerald-400/60 text-emerald-200 px-4 py-2 rounded-xl text-xs font-mono shadow-2xl"></div>
+
+    <script>
+        lucide.createIcons();
+
+        // =========================================================================
+        // 1. MASTER GEOSPATIAL & ENGINEERING DATASET (CENTRAL/SOUTHERN LUZON)
+        // =========================================================================
+        const sectorsData = [
+            {
+                id: 'intake',
+                tag: 'WEST PORTAL INTAKE',
+                title: 'Siniloan–Pililla East Bay Intake',
+                coords: [14.428, 121.432],
+                pos3D: [-3.5, 0.4, -2.5],
+                elev: '+11.5m ASL',
+                geo: 'Quaternary Alluvium / Tuff',
+                desc: 'Radial flood-control gate structure & vortex sediment exclusion basin at the eastern margin of Laguna de Bay.'
+            },
+            {
+                id: 'vfs',
+                tag: 'FAULT CROSSING',
+                title: 'West/East Valley Fault Articulated Joint',
+                coords: [14.435, 121.475],
+                pos3D: [1.5, -0.3, -2.2],
+                elev: '-2.0m Invert',
+                geo: 'Seismic Flexible Steel Liner',
+                desc: 'Double-walled seismic slip-joint chamber engineered to absorb up to 3.5m of strike-slip displacement across the Sierra foothills.'
+            },
+            {
+                id: 'ridge',
+                tag: 'DEEP TBM BORE',
+                title: 'Sierra Madre Main Divide Tunnel',
+                coords: [14.442, 121.535],
+                pos3D: [11.0, -0.4, -1.8],
+                elev: '1,120m Overburden',
+                geo: 'Cretaceous Ophiolite & Basalt',
+                desc: 'Deep hard-rock TBM tunnel section passing beneath the Sierra Madre drainage divide separating Laguna and Pacific basins.'
+            },
+            {
+                id: 'pfz',
+                tag: 'INFANTA FAULT ZONE',
+                title: 'Philippine Fault Zone (Infanta Segment)',
+                coords: [14.450, 121.615],
+                pos3D: [21.5, -0.5, -1.4],
+                elev: '-4.5m Invert',
+                geo: 'Brecciated Greywacke / Grout Curtain',
+                desc: 'High-pressure consolidation grouting and articulated steel-lined tunnel vault crossing the active Philippine Fault Zone.'
+            },
+            {
+                id: 'outfall',
+                tag: 'EAST PACIFIC OUTFALL',
+                title: 'Lamon Bay / Agos Delta Surge Outfall',
+                coords: [14.452, 121.692],
+                pos3D: [31.5, 0.2, -1.0],
+                elev: '0.0m MSL (Tidal)',
+                geo: 'Coastal Deltaic Sand / Riprap',
+                desc: 'Submerged multi-port diffuser & automatic storm-surge flap gates discharging floodwaters into Lamon Bay / Philippine Sea.'
+            },
+            {
+                id: 'pasig',
+                tag: 'EXISTING OUTLET',
+                title: 'Napindan–Pasig–Manggahan Complex',
+                coords: [14.532, 121.088],
+                pos3D: [-34.0, 0.4, -11.5],
+                elev: '+10.8m ASL',
+                geo: 'Manila Bay Deltaic Plain',
+                desc: 'Existing western outlet to Manila Bay. Relieved of peak Marikina–Manggahan flood backwater when the Pacific Spillway operates.'
+            }
+        ];
+
+        // State Object for Real-Time Physics & Simulation
+        const simState = {
+            mode: 'flood',        // 'flood' | 'hydro' | 'lock'
+            diameter: 14.0,       // meters
+            bores: 2,             // count
+            roughness: 0.013,     // Manning's n
+            lakeStage: 12.6,      // m ASL
+            oceanTide: 0.4,       // m MSL
+            inflow: 2800,         // m3/s
+            tunnelLength: 34800,  // meters (34.8 km)
+            dischargeQ: 0,
+            velocityV: 0,
+            headLoss: 0,
+            hydroPowerMW: 0,
+            drawdownCmHr: 0,
+            netBalance: 0,
+            reynolds: 0,
+            froude: 0,
+            xrayActive: true,
+            viewMode: '3d'
+        };
+
+        // =========================================================================
+        // 2. HYDRODYNAMIC PHYSICS ENGINE (MANNING / DARCY-WEISBACH SOLVER)
+        // =========================================================================
+        function recomputeHydraulics() {
+            simState.diameter = parseFloat(document.getElementById('inp-diameter').value);
+            simState.bores = parseInt(document.getElementById('inp-bores').value);
+            simState.roughness = parseFloat(document.getElementById('inp-roughness').value);
+            simState.lakeStage = parseFloat(document.getElementById('inp-lake').value);
+            simState.oceanTide = parseFloat(document.getElementById('inp-tide').value);
+            simState.inflow = parseFloat(document.getElementById('inp-inflow').value);
+
+            // Update Input Labels
+            document.getElementById('val-diameter').textContent = `${simState.diameter.toFixed(1)} m`;
+            document.getElementById('val-lake').textContent = `${simState.lakeStage.toFixed(2)} m ASL`;
+            document.getElementById('val-tide').textContent = `${simState.oceanTide >= 0 ? '+' : ''}${simState.oceanTide.toFixed(2)} m MSL`;
+            document.getElementById('val-inflow').textContent = `${simState.inflow.toLocaleString()} m³/s`;
+
+            const g = 9.81;
+            const nu = 1.004e-6; // Kinematic viscosity of water at 20°C (m²/s)
+            const D = simState.diameter;
+            const A_single = Math.PI * Math.pow(D / 2, 2);
+            const R_h = D / 4; // Hydraulic radius for full circular conduit
+            const L = simState.tunnelLength;
+            const n = simState.roughness;
+
+            // Convert Manning's n to Darcy-Weisbach friction factor f: f = 8 * g * n^2 / R_h^(1/3)
+            const f = (8 * g * Math.pow(n, 2)) / Math.pow(R_h, 1 / 3);
+            const K_minor = 2.4; // Intake, bend, fault-joint, and diffuser exit loss coefficients
+
+            const grossHead = simState.lakeStage - simState.oceanTide;
+            let Q_total = 0;
+            let V = 0;
+            let h_f = 0;
+            let powerMW = 0;
+
+            if (simState.mode === 'lock' || grossHead <= 0.15) {
+                // Salinity Lock Gate Closed or Reverse Tide Surge Protection
+                Q_total = 0;
+                V = 0;
+                h_f = 0;
+                powerMW = 0;
+            } else if (simState.mode === 'flood') {
+                // Pressurized Conduit Energy Equation: dH = (f * L / D + K_minor) * V^2 / (2g)
+                const resistanceCoeff = (f * L / D) + K_minor;
+                V = Math.sqrt((2 * g * grossHead) / resistanceCoeff);
+                Q_total = V * A_single * simState.bores;
+                h_f = grossHead; // Full available head dissipated in friction & exit velocity
+                // Run-of-tunnel low-head bulb turbine recovery (approx 35% of residual head)
+                powerMW = (1000 * g * Q_total * (grossHead * 0.32) * 0.86) / 1e6;
+            } else if (simState.mode === 'hydro') {
+                // Pumped-Storage / Peaking Hydropower Generation Mode (throttled for optimal net head)
+                const resistanceCoeff = (f * L / D) + K_minor;
+                V = 0.72 * Math.sqrt((2 * g * grossHead) / resistanceCoeff);
+                Q_total = V * A_single * simState.bores;
+                h_f = resistanceCoeff * (V * V) / (2 * g);
+                const netHead = Math.max(0, grossHead - h_f);
+                powerMW = (1000 * g * Q_total * netHead * 0.91) / 1e6;
+            }
+
+            // Existing Pasig River outflow (~180 to 420 m³/s depending on lake stage)
+            const pasigQ = Math.max(50, (simState.lakeStage - 9.8) * 140);
+            const totalOutflow = Q_total + pasigQ;
+            const netBalance = simState.inflow - totalOutflow; // m³/s (+ means lake rising, - means lake receding)
+
+            // Laguna de Bay surface area ~911 km² = 9.11e8 m²
+            // Drawdown / Rise rate in cm/hr = (netBalance * 3600 / 9.11e8) * 100
+            const rateCmHr = (netBalance * 3600 / 9.11e8) * 100;
+
+            const Re = (V * D) / nu;
+            const Fr = V / Math.sqrt(g * D);
+
+            simState.dischargeQ = Q_total;
+            simState.velocityV = V;
+            simState.headLoss = h_f;
+            simState.hydroPowerMW = powerMW;
+            simState.drawdownCmHr = rateCmHr;
+            simState.netBalance = netBalance;
+            simState.reynolds = Re;
+            simState.froude = Fr;
+
+            // Update HUD Readouts
+            document.getElementById('out-q').textContent = `${Math.round(Q_total).toLocaleString()} m³/s`;
+            document.getElementById('out-vel').textContent = `V = ${V.toFixed(2)} m/s`;
+
+            const ddEl = document.getElementById('out-drawdown');
+            ddEl.textContent = `${rateCmHr >= 0 ? '+' : ''}${rateCmHr.toFixed(2)} cm/hr`;
+            ddEl.className = rateCmHr <= 0 ? 'text-sm font-bold text-emerald-300' : 'text-sm font-bold text-red-400';
+            document.getElementById('out-net').textContent = `Net: ${netBalance >= 0 ? '+' : ''}${Math.round(netBalance).toLocaleString()} m³/s`;
+
+            document.getElementById('out-headloss').textContent = `${h_f.toFixed(2)} m ΔH`;
+            document.getElementById('out-power').textContent = `${powerMW.toFixed(1)} MW ${simState.mode === 'hydro' ? 'Peak Gen' : 'Recovery'}`;
+
+            document.getElementById('out-reynolds').textContent = Re > 0 ? `Re ${(Re / 1e7).toFixed(1)}×10⁷` : 'Re = 0 (Static)';
+            document.getElementById('out-froude').textContent = `Fr = ${Fr.toFixed(2)} (${Fr < 1 ? 'Subcrit' : 'Supercrit'})`;
+
+            // Update 3D Water Level & 2D Flow Animation
+            update3DWaterLevel();
+            update2DFlowVisuals();
+            drawHGLProfile();
+        }
+
+        function setOperatingMode(mode) {
+            simState.mode = mode;
+            const badge = document.getElementById('op-badge');
+            ['flood', 'hydro', 'lock'].forEach(m => {
+                const btn = document.getElementById(`op-${m}`);
+                if (m === mode) {
+                    btn.className = 'py-1.5 px-1 rounded bg-cyan-500/25 text-cyan-300 border border-cyan-400/40 font-semibold';
+                } else {
+                    btn.className = 'py-1.5 px-1 rounded text-slate-400 hover:text-white';
+                }
+            });
+
+            if (mode === 'flood') {
+                badge.textContent = 'GRAVITY RELIEF';
+                badge.className = 'text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+            } else if (mode === 'hydro') {
+                badge.textContent = 'HYDRO TURBINE';
+                badge.className = 'text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40';
+            } else {
+                badge.textContent = 'SURGE LOCKED';
+                badge.className = 'text-[9px] font-mono px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/40';
+            }
+            recomputeHydraulics();
+        }
+
+        // =========================================================================
+        // 3. 3D WEBGL DIGITAL TWIN ENGINE (THREE.JS)
+        // =========================================================================
+        const threeCanvas = document.getElementById('three-canvas');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x060b14);
+        scene.fog = new THREE.FogExp2(0x060b14, 0.0052);
+
+        const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 500);
+        camera.position.set(2, 48, 66);
+
+        const renderer = new THREE.WebGLRenderer({ canvas: threeCanvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.06;
+        controls.maxPolarAngle = Math.PI * 0.48;
+        controls.minDistance = 12;
+        controls.maxDistance = 140;
+        controls.target.set(4, 0, -2);
+
+        // Lighting Setup
+        const ambientLight = new THREE.AmbientLight(0x38bdf8, 0.45);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
+        dirLight.position.set(45, 75, 35);
+        scene.add(dirLight);
+
+        const rimLight = new THREE.DirectionalLight(0x00f0ff, 0.55);
+        rimLight.position.set(-50, 30, -40);
+        scene.add(rimLight);
+
+        // --- Procedural High-Resolution DEM Mesh (Central/Southern Luzon) ---
+        // World coordinates: X from -55 (Manila Bay) to +55 (Pacific Ocean), Z from -38 (North) to +38 (South)
+        const segX = 160;
+        const segZ = 110;
+        const sizeX = 110;
+        const sizeZ = 76;
+
+        function computeLuzonElevation(x, z) {
+            // 1. Manila Bay (Far West: x < -37)
+            if (x < -37) {
+                return -2.2 - Math.max(0, (-37 - x) * 0.25);
+            }
+
+            // 2. Laguna de Bay Multi-Bay Basin (x: -32 to -2, z: -12 to +16)
+            // West Bay lobe
+            const dWest = Math.hypot((x + 24) / 8.5, (z + 1) / 11.5);
+            // Central Bay lobe
+            const dCent = Math.hypot((x + 12) / 7.5, (z + 1) / 10.5);
+            // East Bay lobe
+            const dEast = Math.hypot((x + 4) / 4.2, (z + 2) / 7.5);
+            // South Bay lobe
+            const dSouth = Math.hypot((x + 15) / 11.0, (z - 10) / 6.5);
+            // Talim Island ridge inside lake
+            const dTalim = Math.hypot((x + 16.5) / 1.6, (z - 2.5) / 5.2);
+
+            const lakeMask = Math.min(dWest, dCent, dEast, dSouth);
+            if (lakeMask < 1.0 && dTalim > 1.0) {
+                return -1.4 + lakeMask * 0.8; // Submerged lake bathymetry
+            }
+            if (dTalim <= 1.0) {
+                return (1.0 - dTalim) * 3.8 + 0.3; // Talim Island peak
+            }
+
+            // 3. Sierra Madre Mountain Range Barrier (x: +2 to +26)
+            const ridgeCenter = 13.5 - z * 0.14; // NW-SE trending spine
+            const distRidge = Math.abs(x - ridgeCenter);
+            let mountainH = 0;
+            if (distRidge < 16) {
+                const norm = 1 - distRidge / 16;
+                // Multi-frequency procedural ridgeline detail
+                const harmonic = Math.sin(x * 0.45 + z * 0.3) * 1.4 + Math.cos(z * 0.65 - x * 0.2) * 1.1;
+                mountainH = Math.pow(norm, 1.55) * 14.5 + harmonic * norm;
+            }
+
+            // 4. Caliraya-Lumot Plateau & Reservoir (x: +6 to +12, z: +10 to +16)
+            const dCaliraya = Math.hypot((x - 8.5) / 2.8, (z - 13) / 2.2);
+            if (dCaliraya < 1.0) {
+                mountainH = Math.max(3.2, mountainH * 0.55);
+            }
+
+            // 5. Pacific Ocean / Lamon Bay Coastline (x > +29)
+            const coastLine = 29.5 + Math.sin(z * 0.16) * 2.2 - z * 0.08;
+            if (x > coastLine) {
+                return -1.5 - (x - coastLine) * 0.42; // Continental shelf drop-off into Philippine Sea
+            }
+
+            // Coastal & Lowland plains
+            const basePlain = 0.45 + Math.sin(x * 0.2) * 0.25 + Math.cos(z * 0.25) * 0.25;
+            return Math.max(0.2, basePlain + mountainH);
+        }
+
+        const terrainGeo = new THREE.PlaneGeometry(sizeX, sizeZ, segX, segZ);
+        terrainGeo.rotateX(-Math.PI / 2);
+
+        const posAttr = terrainGeo.attributes.position;
+        const colors = [];
+        const colorObj = new THREE.Color();
+
+        for (let i = 0; i < posAttr.count; i++) {
+            const x = posAttr.getX(i);
+            const z = posAttr.getZ(i);
+            const y = computeLuzonElevation(x, z);
+            posAttr.setY(i, y);
+
+            // Hypsometric Vertex Coloring (Bathymetry -> Lowland -> Forest -> Alpine Peak)
+            if (y < -0.2) {
+                colorObj.setHex(0x082f49); // Deep bathymetry
+            } else if (y < 1.5) {
+                colorObj.setHex(0x134e4a); // Alluvial plain / Metro Manila / Infanta coast
+            } else if (y < 6.5) {
+                colorObj.setHex(0x14532d); // Sierra Madre tropical montane forest
+            } else if (y < 11.5) {
+                colorObj.setHex(0x3f6212); // Upper mossy ridge
+            } else {
+                colorObj.setHex(0xd97706); // High peak contour highlight
+            }
+            colors.push(colorObj.r, colorObj.g, colorObj.b);
+        }
+
+        terrainGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        terrainGeo.computeVertexNormals();
+
+        const terrainMat = new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.82,
+            metalness: 0.12,
+            transparent: true,
+            opacity: 0.78, // Semi-translucent for X-Ray subsurface tunnel inspection
+            side: THREE.DoubleSide
+        });
+
+        const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+        scene.add(terrainMesh);
+
+        // Subtle Tactical Topographic Wireframe Grid Overlay
+        const wireMat = new THREE.MeshBasicMaterial({
+            color: 0x00f0ff,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.055
+        });
+        const terrainWire = new THREE.Mesh(terrainGeo, wireMat);
+        terrainWire.position.y = 0.03;
+        scene.add(terrainWire);
+
+        // --- Dynamic Translucent Water Plane (Laguna Lake + Manila Bay + Pacific Ocean) ---
+        const waterGeo = new THREE.PlaneGeometry(sizeX, sizeZ, 32, 32);
+        waterGeo.rotateX(-Math.PI / 2);
+        const waterMat = new THREE.MeshPhysicalMaterial({
+            color: 0x0284c7,
+            emissive: 0x0369a1,
+            emissiveIntensity: 0.25,
+            roughness: 0.18,
+            metalness: 0.1,
+            transparent: true,
+            opacity: 0.68
+        });
+        const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+        waterMesh.position.y = 0.15;
+        scene.add(waterMesh);
+
+        // --- Subsurface Trans-Basin Tunnel Bore & Volumetric Flow Particles ---
+        const tunnelCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-3.5, 0.1, -2.5),  // East Bay Intake Portal
+            new THREE.Vector3(2.5, -0.4, -2.2),  // Valley Fault Crossing
+            new THREE.Vector3(12.0, -0.5, -1.8), // Deep Sierra Madre Divide
+            new THREE.Vector3(22.0, -0.6, -1.4), // Infanta Fault Crossing
+            new THREE.Vector3(31.5, -0.3, -1.0)  // Lamon Bay Pacific Outfall
+        ]);
+
+        const tunnelTubeGeo = new THREE.TubeGeometry(tunnelCurve, 64, 0.55, 16, false);
+        const tunnelTubeMat = new THREE.MeshStandardMaterial({
+            color: 0x00f0ff,
+            emissive: 0x00f0ff,
+            emissiveIntensity: 0.65,
+            transparent: true,
+            opacity: 0.55,
+            roughness: 0.2
+        });
+        const tunnelMesh = new THREE.Mesh(tunnelTubeGeo, tunnelTubeMat);
+        scene.add(tunnelMesh);
+
+        // Outer Structural Casing Ring Glow
+        const tunnelOuterGeo = new THREE.TubeGeometry(tunnelCurve, 64, 0.85, 12, false);
+        const tunnelOuterMat = new THREE.MeshBasicMaterial({
+            color: 0xf59e0b,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.28
+        });
+        scene.add(new THREE.Mesh(tunnelOuterGeo, tunnelOuterMat));
+
+        // Pasig River Western Outlet Tube
+        const pasigCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-28.5, 0.15, -9.5),
+            new THREE.Vector3(-33.5, 0.15, -11.5),
+            new THREE.Vector3(-39.5, 0.10, -13.0)
+        ]);
+        const pasigMesh = new THREE.Mesh(
+            new THREE.TubeGeometry(pasigCurve, 24, 0.35, 8, false),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 })
+        );
+        scene.add(pasigMesh);
+
+        // Animated Volumetric Water Particles inside Tunnel & Rivers
+        const particleCount = 140;
+        const particleGeo = new THREE.BufferGeometry();
+        const particlePositions = new Float32Array(particleCount * 3);
+        const particleProgress = new Float32Array(particleCount);
+
+        for (let i = 0; i < particleCount; i++) {
+            particleProgress[i] = i / particleCount;
+            const pt = tunnelCurve.getPoint(particleProgress[i]);
+            particlePositions[i * 3] = pt.x;
+            particlePositions[i * 3 + 1] = pt.y;
+            particlePositions[i * 3 + 2] = pt.z;
+        }
+        particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+
+        const particleMat = new THREE.PointsMaterial({
+            color: 0xffffff,
+            size: 0.65,
+            transparent: true,
+            opacity: 0.95
+        });
+        const flowParticles = new THREE.Points(particleGeo, particleMat);
+        scene.add(flowParticles);
+
+        // 3D Sector Beacon Meshes
+        const beaconMeshes = [];
+        sectorsData.forEach(sec => {
+            const geom = new THREE.SphereGeometry(0.65, 16, 16);
+            const mat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+            const mesh = new THREE.Mesh(geom, mat);
+            mesh.position.set(...sec.pos3D);
+            scene.add(mesh);
+            beaconMeshes.push({ mesh, data: sec });
+        });
+
+        // Create 3D Floating Labels in DOM
+        const labelsContainer = document.getElementById('labels-3d-container');
+        const labelElements = sectorsData.map(sec => {
+            const div = document.createElement('div');
+            div.className = 'label-3d';
+            div.textContent = sec.title.split(' ')[0] + ' (' + sec.elev + ')';
+            labelsContainer.appendChild(div);
+            return { div, pos: new THREE.Vector3(...sec.pos3D) };
+        });
+
+        function update3DLabels() {
+            const container = document.getElementById('viewport-3d');
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+            labelElements.forEach(item => {
+                const projected = item.pos.clone().project(camera);
+                if (projected.z > 1 || simState.viewMode === '2d') {
+                    item.div.style.opacity = '0';
+                } else {
+                    const x = (projected.x * 0.5 + 0.5) * w;
+                    const y = (-(projected.y * 0.5) + 0.5) * h;
+                    item.div.style.left = `${x}px`;
+                    item.div.style.top = `${y - 16}px`;
+                    item.div.style.opacity = '0.92';
+                }
+            });
+        }
+
+        function update3DWaterLevel() {
+            // Map 10.0m - 15.0m ASL to 3D vertical water plane elevation
+            const normalizedY = -0.15 + (simState.lakeStage - 10.0) * 0.16;
+            waterMesh.position.y = normalizedY;
+            tunnelMesh.scale.set(1, simState.diameter / 14.0, simState.diameter / 14.0);
+        }
+
+        function toggleSubsurfaceXray() {
+            simState.xrayActive = !simState.xrayActive;
+            const btn = document.getElementById('btn-xray');
+            if (simState.xrayActive) {
+                terrainMat.opacity = 0.74;
+                btn.className = 'px-2 py-1 rounded-lg text-[11px] font-mono bg-amber-500/20 text-amber-300 border border-amber-400/40 whitespace-nowrap flex items-center gap-1';
+            } else {
+                terrainMat.opacity = 1.0;
+                btn.className = 'px-2 py-1 rounded-lg text-[11px] font-mono bg-slate-800 text-slate-300 border border-slate-700 whitespace-nowrap flex items-center gap-1';
+            }
+        }
+
+        // Smooth Camera Preset Flight
+        let targetCamPos = null;
+        let targetLookAt = null;
+
+        function setCameraPreset(preset) {
+            document.querySelectorAll('.cam-btn').forEach(b => {
+                b.className = 'cam-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap';
+            });
+            event.target.className = 'cam-btn px-2 py-1 rounded-lg text-[11px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 whitespace-nowrap';
+
+            if (preset === 'overview') {
+                targetCamPos = new THREE.Vector3(2, 48, 66);
+                targetLookAt = new THREE.Vector3(4, 0, -2);
+            } else if (preset === 'cutaway') {
+                targetCamPos = new THREE.Vector3(12, 16, 32);
+                targetLookAt = new THREE.Vector3(12, 1, -2);
+                if (!simState.xrayActive) toggleSubsurfaceXray();
+            } else if (preset === 'intake') {
+                targetCamPos = new THREE.Vector3(-16, 15, 16);
+                targetLookAt = new THREE.Vector3(-3.5, 0.5, -2.5);
+                selectSector(sectorsData[0]);
+            } else if (preset === 'outfall') {
+                targetCamPos = new THREE.Vector3(46, 16, 16);
+                targetLookAt = new THREE.Vector3(31.5, 0.2, -1.0);
+                selectSector(sectorsData[4]);
+            } else if (preset === 'pasig') {
+                targetCamPos = new THREE.Vector3(-42, 22, 12);
+                targetLookAt = new THREE.Vector3(-32, 0.5, -10);
+                selectSector(sectorsData[5]);
+            }
+        }
+
+        // 3D Animation Loop
+        function animate3D() {
+            requestAnimationFrame(animate3D);
+
+            // Smooth Camera Interpolation
+            if (targetCamPos && targetLookAt) {
+                camera.position.lerp(targetCamPos, 0.06);
+                controls.target.lerp(targetLookAt, 0.06);
+                if (camera.position.distanceTo(targetCamPos) < 0.25) {
+                    targetCamPos = null;
+                    targetLookAt = null;
+                }
+            }
+
+            // Animate Subsurface Tunnel Flow Particles proportional to Velocity V
+            const speed = simState.velocityV * 0.0014;
+            if (speed > 0) {
+                const posArr = flowParticles.geometry.attributes.position.array;
+                for (let i = 0; i < particleCount; i++) {
+                    particleProgress[i] = (particleProgress[i] + speed) % 1.0;
+                    const pt = tunnelCurve.getPoint(particleProgress[i]);
+                    posArr[i * 3] = pt.x;
+                    posArr[i * 3 + 1] = pt.y + Math.sin(particleProgress[i] * 40) * 0.12;
+                    posArr[i * 3 + 2] = pt.z + Math.cos(particleProgress[i] * 40) * 0.12;
+                }
+                flowParticles.geometry.attributes.position.needsUpdate = true;
+                flowParticles.visible = true;
+            } else {
+                flowParticles.visible = false;
+            }
+
+            controls.update();
+            update3DLabels();
+            renderer.render(scene, camera);
+        }
+
+        // =========================================================================
+        // 4. 2D TACTICAL GIS MAP ENGINE (LEAFLET.JS)
+        // =========================================================================
+        const map2D = L.map('map-2d', {
+            center: [14.44, 121.39],
+            zoom: 10,
+            zoomControl: false
+        });
+        L.control.zoom({ position: 'bottomright' }).addTo(map2D);
+
+        const tileLayers2D = {
+            dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; OSM &copy; CARTO | HYDRO-TWIN GIS',
+                maxZoom: 18
+            }),
+            satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: 'Tiles &copy; Esri Maxar',
+                maxZoom: 18
+            }),
+            terrain: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+                attribution: 'Tiles &copy; Esri Topo',
+                maxZoom: 18
+            })
+        };
+        tileLayers2D.dark.addTo(map2D);
+
+        function set2DBasemap(mode) {
+            Object.values(tileLayers2D).forEach(l => map2D.removeLayer(l));
+            tileLayers2D[mode].addTo(map2D);
+            ['dark', 'sat', 'topo'].forEach(k => {
+                const btn = document.getElementById(`bm-${k}`);
+                if ((k === 'sat' && mode === 'satellite') || (k === 'topo' && mode === 'terrain') || k === mode) {
+                    btn.className = 'px-2 py-1 rounded-lg text-[11px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-400/40';
+                } else {
+                    btn.className = 'px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white';
+                }
+            });
+        }
+
+        const groups2D = {
+            basins: L.layerGroup().addTo(map2D),
+            faults: L.layerGroup().addTo(map2D),
+            tunnel: L.layerGroup().addTo(map2D)
+        };
+
+        // 5 Watershed Sub-Basin Polygons
+        const subBasins = [
+            { name: 'Marikina–Pasig Sub-Basin', color: '#818cf8', coords: [[14.74, 121.08], [14.74, 121.25], [14.54, 121.22], [14.53, 121.05]] },
+            { name: 'Laguna East Bay Sub-Basin', color: '#0ea5e9', coords: [[14.54, 121.22], [14.52, 121.44], [14.32, 121.46], [14.35, 121.25]] },
+            { name: 'Pagsanjan–Caliraya Sub-Basin', color: '#10b981', coords: [[14.35, 121.38], [14.34, 121.56], [14.18, 121.55], [14.20, 121.35]] },
+            { name: 'Kaliwa–Kanan–Agos Pacific Basin', color: '#f59e0b', coords: [[14.70, 121.34], [14.68, 121.66], [14.42, 121.70], [14.45, 121.44]] },
+            { name: 'Umiray Northern Pacific Basin', color: '#38bdf8', coords: [[14.84, 121.36], [14.84, 121.64], [14.68, 121.66], [14.70, 121.34]] }
+        ];
+
+        subBasins.forEach(sb => {
+            L.polygon(sb.coords, {
+                color: sb.color,
+                weight: 1.2,
+                dashArray: '4 4',
+                fillColor: sb.color,
+                fillOpacity: 0.11
+            }).bindPopup(`<div class="text-xs font-mono"><strong class="text-cyan-300">${sb.name}</strong><br>Hydrographic Catchment Sector</div>`).addTo(groups2D.basins);
+        });
+
+        // Laguna de Bay Polygon
+        L.polygon([
+            [14.532, 121.085], [14.525, 121.145], [14.460, 121.195], [14.340, 121.235],
+            [14.475, 121.285], [14.505, 121.355], [14.435, 121.430], [14.345, 121.455],
+            [14.245, 121.390], [14.185, 121.235], [14.215, 121.145], [14.385, 121.065]
+        ], { color: '#00f0ff', weight: 1.5, fillColor: '#0284c7', fillOpacity: 0.38 }).addTo(groups2D.basins);
+
+        // Active Fault Lines (Valley Fault System & Philippine Fault Zone Infanta Segment)
+        const vfsCoords = [[14.72, 121.12], [14.56, 121.08], [14.41, 121.04], [14.24, 121.02]];
+        const pfzCoords = [[14.78, 121.52], [14.60, 121.57], [14.45, 121.615], [14.28, 121.66]];
+        L.polyline(vfsCoords, { color: '#ef4444', weight: 2.2, dashArray: '6 4' }).bindPopup('West Valley Fault System (Seismic Zone)').addTo(groups2D.faults);
+        L.polyline(pfzCoords, { color: '#ef4444', weight: 2.5, dashArray: '6 4' }).bindPopup('Philippine Fault Zone — Infanta Segment').addTo(groups2D.faults);
+
+        // Trans-Basin Tunnel Alignment & Animated Flow Vector
+        const tunnelCoords2D = sectorsData.slice(0, 5).map(s => s.coords);
+        L.polyline(tunnelCoords2D, { color: '#00f0ff', weight: 6, opacity: 0.35 }).addTo(groups2D.tunnel);
+        const flowPolyline2D = L.polyline(tunnelCoords2D, { color: '#ffffff', weight: 2.5, className: 'flow-line-east' }).addTo(groups2D.tunnel);
+
+        function update2DFlowVisuals() {
+            const el = flowPolyline2D.getElement();
+            if (!el) return;
+            if (simState.dischargeQ > 0) el.classList.remove('flow-line-paused');
+            else el.classList.add('flow-line-paused');
+        }
+
+        // Populate Sector Markers & Right HUD Pills
+        const pillsBox = document.getElementById('sector-pills');
+        sectorsData.forEach(sec => {
+            const icon = L.divIcon({
+                className: 'relative flex items-center justify-center',
+                html: `<div class="beacon-ring" style="background:rgba(0,240,255,0.25);border:1px solid #00f0ff"></div><div style="width:10px;height:10px;border-radius:99px;background:#00f0ff;border:2px solid #060b14"></div>`,
+                iconSize: [26, 26],
+                iconAnchor: [13, 13]
+            });
+            L.marker(sec.coords, { icon })
+                .bindPopup(`<div class="text-xs"><strong class="text-cyan-300">${sec.title}</strong><br><span class="text-slate-300">${sec.desc}</span></div>`)
+                .on('click', () => selectSector(sec))
+                .addTo(groups2D.tunnel);
+
+            const pill = document.createElement('button');
+            pill.className = 'px-2 py-0.5 rounded bg-slate-900 hover:bg-cyan-500/20 border border-slate-700 hover:border-cyan-400 text-[10px] font-mono text-slate-300 hover:text-cyan-300 transition';
+            pill.textContent = sec.id.toUpperCase();
+            pill.onclick = () => {
+                selectSector(sec);
+                map2D.flyTo(sec.coords, 11);
+            };
+            pillsBox.appendChild(pill);
+        });
+
+        function selectSector(sec) {
+            document.getElementById('insp-tag').textContent = sec.tag;
+            document.getElementById('insp-elev').textContent = sec.elev;
+            document.getElementById('insp-title').textContent = sec.title;
+            document.getElementById('insp-desc').textContent = sec.desc;
+            document.getElementById('insp-coords').textContent = `${sec.coords[0].toFixed(3)}°N, ${sec.coords[1].toFixed(3)}°E`;
+            document.getElementById('insp-geo').textContent = sec.geo;
+        }
+
+        function toggle2DGroup(name, visible) {
+            if (visible) map2D.addLayer(groups2D[name]);
+            else map2D.removeLayer(groups2D[name]);
+        }
+
+        // 2D Distance Measurement Tool
+        let measureActive = false;
+        let measurePoints = [];
+        let measureLayer = L.layerGroup().addTo(map2D);
+
+        function toggleMeasureTool() {
+            measureActive = !measureActive;
+            measurePoints = [];
+            measureLayer.clearLayers();
+            const btn = document.getElementById('btn-measure');
+            const lbl = document.getElementById('measure-label');
+            if (measureActive) {
+                btn.className = 'px-2 py-1 rounded-lg text-[11px] font-mono bg-amber-500/25 text-amber-300 border border-amber-400/50 flex items-center gap-1';
+                lbl.textContent = 'Click 2 Pts';
+            } else {
+                btn.className = 'px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-cyan-300 flex items-center gap-1';
+                lbl.textContent = 'Measure';
+            }
+        }
+
+        map2D.on('click', (e) => {
+            if (!measureActive) return;
+            measurePoints.push(e.latlng);
+            L.circleMarker(e.latlng, { radius: 5, color: '#f59e0b', fillOpacity: 1 }).addTo(measureLayer);
+            if (measurePoints.length === 2) {
+                L.polyline(measurePoints, { color: '#f59e0b', weight: 2.5, dashArray: '5 5' }).addTo(measureLayer);
+                const distKm = (map2D.distance(measurePoints[0], measurePoints[1]) / 1000).toFixed(2);
+                document.getElementById('measure-label').textContent = `${distKm} km`;
+                showToast(`Measured Geodesic Distance: ${distKm} km`);
+                measurePoints = [];
+            }
+        });
+
+        // =========================================================================
+        // 5. DUAL-ENGINE VIEW MODE SWITCHER (3D / SPLIT / 2D)
+        // =========================================================================
+        function switchViewMode(mode) {
+            simState.viewMode = mode;
+            const v3d = document.getElementById('viewport-3d');
+            const v2d = document.getElementById('viewport-2d');
+
+            ['3d', 'split', '2d'].forEach(m => {
+                const btn = document.getElementById(`mode-${m}`);
+                if (!btn) return;
+                if (m === mode) {
+                    btn.className = `${m === 'split' ? 'hidden md:flex' : 'flex'} px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-cyan-500/25 text-cyan-300 border border-cyan-400/40 transition items-center gap-1`;
+                } else {
+                    btn.className = `${m === 'split' ? 'hidden md:flex' : 'flex'} px-2.5 py-1 rounded-md text-xs font-mono font-semibold text-slate-400 hover:text-white transition items-center gap-1`;
+                }
+            });
+
+            if (mode === '3d') {
+                v3d.classList.remove('hidden', 'w-1/2');
+                v3d.classList.add('w-full');
+                v2d.classList.add('hidden');
+            } else if (mode === '2d') {
+                v3d.classList.add('hidden');
+                v2d.classList.remove('hidden', 'w-1/2');
+                v2d.classList.add('w-full');
+            } else if (mode === 'split') {
+                v3d.classList.remove('hidden', 'w-full');
+                v3d.classList.add('w-1/2');
+                v2d.classList.remove('hidden', 'w-full');
+                v2d.classList.add('w-1/2');
+            }
+
+            setTimeout(() => {
+                handleResize();
+                map2D.invalidateSize();
+            }, 50);
+        }
+
+        // =========================================================================
+        // 6. 24-HOUR TYPHOON ONDOY/HABAGAT HYDROGRAPH SIMULATOR
+        // =========================================================================
+        const hydroCanvas = document.getElementById('hydrograph-canvas');
+        const hCtx = hydroCanvas.getContext('2d');
+        let simPlaying = false;
+        let simTimer = null;
+
+        // 24-hour Typhoon Hydrograph Curve (0 to 24 hrs)
+        const hydroSeries = Array.from({ length: 49 }, (_, i) => {
+            const hr = i * 0.5;
+            // Double-peaked Habagat/Ondoy storm inflow hydrograph (peak ~5,400 m³/s at T+10h)
+            const inflow = 850 + 4550 * Math.exp(-Math.pow((hr - 10) / 4.2, 2)) + 1200 * Math.exp(-Math.pow((hr - 17) / 3.0, 2));
+            return { hr, inflow };
+        });
+
+        function computeHydrographSeries() {
+            let stage = 11.4; // Initial pre-storm lake level (m ASL)
+            const dt = 1800; // 0.5 hr in seconds
+            const area = 9.11e8; // m²
+            const g = 9.81;
+            const D = simState.diameter;
+            const A = Math.PI * Math.pow(D / 2, 2);
+            const R_h = D / 4;
+            const f = (8 * g * Math.pow(simState.roughness, 2)) / Math.pow(R_h, 1 / 3);
+            const res = (f * simState.tunnelLength / D) + 2.4;
+
+            return hydroSeries.map(pt => {
+                const head = Math.max(0, stage - simState.oceanTide);
+                let pacificQ = 0;
+                if (simState.mode !== 'lock' && stage > 11.6 && head > 0.2) {
+                    const V = Math.sqrt((2 * g * head) / res) * (simState.mode === 'hydro' ? 0.72 : 1.0);
+                    pacificQ = V * A * simState.bores;
+                }
+                const pasigQ = Math.max(80, (stage - 9.8) * 140);
+                const netQ = pt.inflow - (pacificQ + pasigQ);
+                stage = Math.max(10.2, Math.min(15.0, stage + (netQ * dt) / area));
+                return { hr: pt.hr, inflow: pt.inflow, pacificQ, stage };
+            });
+        }
+
+        function drawHydrographChart(activeHr = 6) {
+            const rect = hydroCanvas.parentElement.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            hydroCanvas.width = rect.width * dpr;
+            hydroCanvas.height = rect.height * dpr;
+            hCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const w = rect.width;
+            const h = rect.height;
+            hCtx.clearRect(0, 0, w, h);
+
+            const data = computeHydrographSeries();
+            const padL = 28, padR = 28, padT = 10, padB = 16;
+            const pw = w - padL - padR;
+            const ph = h - padT - padB;
+
+            const xAt = hr => padL + (hr / 24) * pw;
+            const yFlow = q => padT + ph - (q / 6500) * ph;
+            const yStage = s => padT + ph - ((s - 10.5) / 4.5) * ph;
+
+            // Grid
+            hCtx.strokeStyle = 'rgba(51, 65, 85, 0.4)';
+            hCtx.lineWidth = 1;
+            [0, 3000, 6000].forEach(q => {
+                const y = yFlow(q);
+                hCtx.beginPath(); hCtx.moveTo(padL, y); hCtx.lineTo(w - padR, y); hCtx.stroke();
+            });
+
+            // Inflow Curve (Amber)
+            hCtx.beginPath();
+            data.forEach((d, i) => i === 0 ? hCtx.moveTo(xAt(d.hr), yFlow(d.inflow)) : hCtx.lineTo(xAt(d.hr), yFlow(d.inflow)));
+            hCtx.strokeStyle = '#f59e0b';
+            hCtx.lineWidth = 1.8;
+            hCtx.stroke();
+
+            // Pacific Spillway Q Curve (Cyan)
+            hCtx.beginPath();
+            data.forEach((d, i) => i === 0 ? hCtx.moveTo(xAt(d.hr), yFlow(d.pacificQ)) : hCtx.lineTo(xAt(d.hr), yFlow(d.pacificQ)));
+            hCtx.strokeStyle = '#00f0ff';
+            hCtx.lineWidth = 1.8;
+            hCtx.stroke();
+
+            // Lake Stage Curve (Emerald)
+            hCtx.beginPath();
+            data.forEach((d, i) => i === 0 ? hCtx.moveTo(xAt(d.hr), yStage(d.stage)) : hCtx.lineTo(xAt(d.hr), yStage(d.stage)));
+            hCtx.strokeStyle = '#10b981';
+            hCtx.lineWidth = 2;
+            hCtx.stroke();
+
+            // Current Scrubber Line
+            const sx = xAt(activeHr);
+            hCtx.strokeStyle = '#ffffff';
+            hCtx.setLineDash([3, 3]);
+            hCtx.beginPath(); hCtx.moveTo(sx, padT); hCtx.lineTo(sx, h - padB); hCtx.stroke();
+            hCtx.setLineDash([]);
+
+            // Axis labels
+            hCtx.fillStyle = '#64748b';
+            hCtx.font = '8px "JetBrains Mono", monospace';
+            hCtx.fillText('6k', 4, padT + 6);
+            hCtx.fillText('0h', padL, h - 4);
+            hCtx.fillText('12h', xAt(12) - 8, h - 4);
+            hCtx.fillText('24h', w - padR - 12, h - 4);
+            hCtx.fillStyle = '#10b981';
+            hCtx.fillText('15m', w - 24, padT + 6);
+        }
+
+        function scrubHydrograph(hrVal) {
+            const hr = parseFloat(hrVal);
+            const data = computeHydrographSeries();
+            const sample = data.reduce((prev, curr) => Math.abs(curr.hr - hr) < Math.abs(prev.hr - hr) ? curr : prev);
+
+            document.getElementById('sim-hour-lbl').textContent = `T+${hr.toFixed(1).padStart(4, '0')} hr`;
+            document.getElementById('inp-inflow').value = Math.round(sample.inflow);
+            document.getElementById('inp-lake').value = sample.stage.toFixed(1);
+            recomputeHydraulics();
+            drawHydrographChart(hr);
+        }
+
+        function toggleHydrographSim() {
+            simPlaying = !simPlaying;
+            const txt = document.getElementById('sim-play-text');
+            if (simPlaying) {
+                txt.textContent = 'Pause';
+                simTimer = setInterval(() => {
+                    const scrubber = document.getElementById('sim-scrubber');
+                    let next = parseFloat(scrubber.value) + 0.5;
+                    if (next > 24) next = 0;
+                    scrubber.value = next;
+                    scrubHydrograph(next);
+                }, 400);
+            } else {
+                txt.textContent = 'Run 24h';
+                clearInterval(simTimer);
+            }
+        }
+
+        // =========================================================================
+        // 7. LONGITUDINAL GEOLOGICAL & HYDRAULIC GRADE LINE (HGL) PROFILE
+        // =========================================================================
+        const hglCanvas = document.getElementById('hgl-canvas');
+        const gCtx = hglCanvas.getContext('2d');
+
+        const hglTransect = [
+            { km: 0,  dem: -3,   tun: null, rock: 'Laguna West Bay Lacustrine Clay' },
+            { km: 14, dem: -2,   tun: 11.5, rock: 'East Bay Alluvial Portal' },
+            { km: 19, dem: 185,  tun: 8.5,  rock: 'Valley Fault Zone (Seismic Joint)' },
+            { km: 26, dem: 690,  tun: 4.5,  rock: 'Sierra Madre Andesite-Basalt' },
+            { km: 33, dem: 1120, tun: 1.5,  rock: 'Cretaceous Ophiolite Divide' },
+            { km: 41, dem: 640,  tun: -1.5, rock: 'Kaliwa Metasedimentary Strata' },
+            { km: 46, dem: 165,  tun: -3.2, rock: 'Philippine Fault Zone (Infanta)' },
+            { km: 51, dem: 12,   tun: -4.5, rock: 'Agos-Infanta Coastal Plain' },
+            { km: 54, dem: 0,    tun: -5.5, rock: 'Lamon Bay Submarine Diffuser' },
+            { km: 62, dem: -55,  tun: null, rock: 'Philippine Sea Shelf' }
+        ];
+
+        function drawHGLProfile() {
+            const rect = hglCanvas.parentElement.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            hglCanvas.width = rect.width * dpr;
+            hglCanvas.height = rect.height * dpr;
+            gCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const w = rect.width;
+            const h = rect.height;
+            gCtx.clearRect(0, 0, w, h);
+
+            const padL = 42, padR = 22, padT = 14, padB = 20;
+            const pw = w - padL - padR;
+            const ph = h - padT - padB;
+
+            const xKm = km => padL + (km / 62) * pw;
+            const yEl = el => padT + ph - ((el - (-100)) / 1300) * ph;
+
+            // Grid
+            gCtx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+            gCtx.lineWidth = 1;
+            gCtx.font = '9px "JetBrains Mono", monospace';
+            gCtx.fillStyle = '#64748b';
+            [0, 500, 1000].forEach(el => {
+                const y = yEl(el);
+                gCtx.beginPath(); gCtx.moveTo(padL, y); gCtx.lineTo(w - padR, y); gCtx.stroke();
+                gCtx.fillText(`${el}m`, 6, y + 3);
+            });
+
+            // Fault Zone Vertical Bands (Valley Fault at 19km, Philippine Fault at 46km)
+            [19, 46].forEach(fKm => {
+                gCtx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+                gCtx.fillRect(xKm(fKm - 1.2), padT, xKm(2.4) - xKm(0), ph);
+                gCtx.strokeStyle = 'rgba(239, 68, 68, 0.65)';
+                gCtx.setLineDash([3, 3]);
+                gCtx.beginPath(); gCtx.moveTo(xKm(fKm), padT); gCtx.lineTo(xKm(fKm), h - padB); gCtx.stroke();
+                gCtx.setLineDash([]);
+            });
+
+            // Laguna Lake & Pacific Ocean Water Columns
+            const lakeY = yEl(simState.lakeStage * 12); // Exaggerated datum for clear visual comparison
+            const seaY = yEl(simState.oceanTide * 12);
+            gCtx.fillStyle = 'rgba(0, 240, 255, 0.28)';
+            gCtx.fillRect(xKm(0), lakeY, xKm(14.5) - xKm(0), yEl(-5) - lakeY);
+            gCtx.fillRect(xKm(53.5), seaY, xKm(62) - xKm(53.5), yEl(-60) - seaY);
+
+            // Sierra Madre DEM Terrain Fill
+            const grad = gCtx.createLinearGradient(0, yEl(1120), 0, yEl(-60));
+            grad.addColorStop(0, 'rgba(245, 158, 11, 0.5)');
+            grad.addColorStop(0.55, 'rgba(16, 185, 129, 0.25)');
+            grad.addColorStop(1, 'rgba(6, 11, 20, 0.95)');
+
+            gCtx.beginPath();
+            gCtx.moveTo(xKm(0), h - padB);
+            hglTransect.forEach(pt => gCtx.lineTo(xKm(pt.km), yEl(pt.dem)));
+            gCtx.lineTo(xKm(62), h - padB);
+            gCtx.closePath();
+            gCtx.fillStyle = grad;
+            gCtx.fill();
+
+            gCtx.beginPath();
+            hglTransect.forEach((pt, i) => i === 0 ? gCtx.moveTo(xKm(pt.km), yEl(pt.dem)) : gCtx.lineTo(xKm(pt.km), yEl(pt.dem)));
+            gCtx.strokeStyle = '#fbbf24';
+            gCtx.lineWidth = 1.8;
+            gCtx.stroke();
+
+            // TBM Tunnel Alignment
+            const tunPts = hglTransect.filter(p => p.tun !== null);
+            gCtx.beginPath();
+            tunPts.forEach((pt, i) => {
+                const ty = yEl(pt.tun - 35);
+                i === 0 ? gCtx.moveTo(xKm(pt.km), ty) : gCtx.lineTo(xKm(pt.km), ty);
+            });
+            gCtx.strokeStyle = '#00f0ff';
+            gCtx.lineWidth = 3;
+            gCtx.stroke();
+
+            // Hydraulic Grade Line (HGL Slope from Intake Head to Outfall Surge Head)
+            if (simState.dischargeQ > 0) {
+                gCtx.beginPath();
+                gCtx.moveTo(xKm(14), lakeY);
+                gCtx.lineTo(xKm(54), seaY);
+                gCtx.strokeStyle = '#10b981';
+                gCtx.lineWidth = 2;
+                gCtx.setLineDash([5, 4]);
+                gCtx.stroke();
+                gCtx.setLineDash([]);
+            }
+
+            // Bottom X-Axis Labels
+            gCtx.fillStyle = '#94a3b8';
+            gCtx.textAlign = 'center';
+            [
+                { km: 7, t: 'LAGUNA LAKE' },
+                { km: 19, t: 'VFS FAULT' },
+                { km: 33, t: 'SIERRA MADRE (1,120m)' },
+                { km: 46, t: 'PFZ INFANTA' },
+                { km: 58, t: 'LAMON BAY' }
+            ].forEach(l => gCtx.fillText(l.t, xKm(l.km), h - 5));
+            gCtx.textAlign = 'left';
+        }
+
+        // Cross-section Hover Scrubbing
+        hglCanvas.addEventListener('mousemove', (e) => {
+            const rect = hglCanvas.getBoundingClientRect();
+            const padL = 42, padR = 22;
+            const pw = rect.width - padL - padR;
+            const km = Math.max(0, Math.min(62, ((e.clientX - rect.left - padL) / pw) * 62));
+
+            let dem = 0, rock = 'Alluvium';
+            for (let i = 0; i < hglTransect.length - 1; i++) {
+                const p1 = hglTransect[i], p2 = hglTransect[i + 1];
+                if (km >= p1.km && km <= p2.km) {
+                    const t = (km - p1.km) / (p2.km - p1.km);
+                    dem = Math.round(p1.dem + t * (p2.dem - p1.dem));
+                    rock = t < 0.5 ? p1.rock : p2.rock;
+                    break;
+                }
+            }
+            const frac = Math.max(0, Math.min(1, (km - 14) / 40));
+            const hglVal = simState.lakeStage - frac * (simState.lakeStage - simState.oceanTide);
+
+            const tt = document.getElementById('hgl-tooltip');
+            tt.classList.remove('hidden');
+            document.getElementById('tt-km').textContent = `${km.toFixed(1)} km`;
+            document.getElementById('tt-dem').textContent = `${dem} m`;
+            document.getElementById('tt-hgl').textContent = `${hglVal.toFixed(2)} m ASL`;
+            document.getElementById('tt-rock').textContent = rock;
+        });
+
+        hglCanvas.addEventListener('mouseleave', () => document.getElementById('hgl-tooltip').classList.add('hidden'));
+
+        // =========================================================================
+        // 8. EXPORT TELEMETRY REPORT & UTILITIES
+        // =========================================================================
+        function exportTelemetryReport() {
+            const report = {
+                timestamp_utc: new Date().toISOString(),
+                project: 'Laguna de Bay – Pacific Ocean Trans-Basin Water Interconnection',
+                operating_mode: simState.mode.toUpperCase(),
+                conduit_specs: {
+                    length_km: 34.8,
+                    bore_diameter_m: simState.diameter,
+                    parallel_bores: simState.bores,
+                    mannings_n: simState.roughness
+                },
+                boundary_conditions: {
+                    laguna_lake_stage_m_asl: simState.lakeStage,
+                    lamon_bay_tide_m_msl: simState.oceanTide,
+                    basin_monsoon_inflow_m3s: simState.inflow
+                },
+                hydrodynamic_outputs: {
+                    spillway_discharge_m3s: Math.round(simState.dischargeQ),
+                    flow_velocity_ms: Number(simState.velocityV.toFixed(3)),
+                    total_head_loss_m: Number(simState.headLoss.toFixed(3)),
+                    hydropower_potential_mw: Number(simState.hydroPowerMW.toFixed(2)),
+                    lake_drawdown_rate_cm_hr: Number(simState.drawdownCmHr.toFixed(3)),
+                    reynolds_number: Math.round(simState.reynolds),
+                    froude_number: Number(simState.froude.toFixed(3))
+                }
+            };
+
+            const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Laguna-Pacific-HydroTelemetry-${Date.now()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Exported JSON Engineering Telemetry Report');
+        }
+
+        function showToast(msg) {
+            const box = document.getElementById('toast-box');
+            box.textContent = msg;
+            box.classList.remove('hidden');
+            setTimeout(() => box.classList.add('hidden'), 3000);
+        }
+
+        let mobileDrawersOpen = true;
+        function toggleMobileDrawers() {
+            mobileDrawersOpen = !mobileDrawersOpen;
+            const left = document.getElementById('left-drawer');
+            if (mobileDrawersOpen) left.classList.remove('-translate-x-[120%]');
+            else left.classList.add('-translate-x-[120%]');
+        }
+
+        function handleResize() {
+            const v3d = document.getElementById('viewport-3d');
+            if (!v3d.classList.contains('hidden')) {
+                camera.aspect = v3d.clientWidth / v3d.clientHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(v3d.clientWidth, v3d.clientHeight);
+            }
+            drawHGLProfile();
+            drawHydrographChart(parseFloat(document.getElementById('sim-scrubber').value));
+        }
+
+        window.addEventListener('resize', handleResize);
+        window.onload = () => {
+            recomputeHydraulics();
+            drawHydrographChart(6);
+            animate3D();
+        };
+    </script>
+</body>
+</html>
+```
+
+
+```html
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HYDRO-TWIN 3D/2D // Laguna de Bay – Pacific Ocean Trans-Basin Digital Twin</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Three.js (r128) & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        twin: {
+                            bg: '#060b14',
+                            surface: '#0d1526',
+                            cyan: '#00f0ff',
+                            emerald: '#10b981',
+                            amber: '#f59e0b',
+                            crimson: '#ef4444'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            width: 100%;
+            background-color: #060b14;
+            color: #e2e8f0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Carbon-fiber subtle micro-grid background */
+        .carbon-bg {
+            background-color: #060b14;
+            background-image: 
+                radial-gradient(rgba(0, 240, 255, 0.06) 1px, transparent 0),
+                radial-gradient(rgba(16, 185, 129, 0.04) 1px, #060b14 0);
+            background-size: 24px 24px;
+            background-position: 0 0, 12px 12px;
+        }
+
+        /* Glassmorphic Engineering HUD Panels */
+        .hud-panel {
+            background: rgba(13, 21, 38, 0.86);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(0, 240, 255, 0.22);
+            box-shadow: 0 10px 35px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        }
+
+        .hud-subcard {
+            background: rgba(6, 11, 20, 0.78);
+            border: 1px solid rgba(51, 65, 85, 0.7);
+        }
+
+        /* Custom Scrollbars */
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-track { background: rgba(6, 11, 20, 0.8); }
+        ::-webkit-scrollbar-thumb { background: rgba(0, 240, 255, 0.35); border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(0, 240, 255, 0.65); }
+
+        /* Viewports */
+        #viewport-3d, #viewport-2d {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+        #three-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            outline: none;
+        }
+        #map-2d {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            background: #060b14;
+        }
+
+        /* Animated Flow Polylines in Leaflet */
+        @keyframes flowEast {
+            0% { stroke-dashoffset: 48; }
+            100% { stroke-dashoffset: 0; }
+        }
+        .flow-line-east {
+            stroke-dasharray: 12 12;
+            animation: flowEast 1.3s linear infinite;
+        }
+        .flow-line-paused {
+            animation-play-state: paused !important;
+            opacity: 0.3;
+        }
+
+        /* Leaflet Overrides */
+        .leaflet-control-zoom {
+            border: 1px solid rgba(0, 240, 255, 0.3) !important;
+            border-radius: 10px !important;
+            overflow: hidden;
+        }
+        .leaflet-control-zoom a {
+            background: rgba(13, 21, 38, 0.92) !important;
+            color: #00f0ff !important;
+            border-bottom: 1px solid rgba(0, 240, 255, 0.2) !important;
+        }
+        .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+            background: rgba(13, 21, 38, 0.95) !important;
+            color: #f1f5f9 !important;
+            border: 1px solid rgba(0, 240, 255, 0.4) !important;
+            border-radius: 12px !important;
+        }
+        .leaflet-control-attribution {
+            background: rgba(6, 11, 20, 0.75) !important;
+            color: #64748b !important;
+            font-size: 9px !important;
+        }
+
+        /* Custom Range Sliders */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+            width: 100%;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 14px;
+            width: 14px;
+            border-radius: 50%;
+            background: #00f0ff;
+            cursor: pointer;
+            margin-top: -4px;
+            box-shadow: 0 0 10px rgba(0, 240, 255, 0.85);
+            border: 2px solid #060b14;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 5px;
+            cursor: pointer;
+            background: rgba(30, 41, 59, 0.95);
+            border-radius: 999px;
+            border: 1px solid rgba(0, 240, 255, 0.25);
+        }
+
+        /* 3D Floating HTML Labels */
+        .label-3d {
+            position: absolute;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            padding: 2px 6px;
+            border-radius: 5px;
+            background: rgba(6, 11, 20, 0.78);
+            border: 1px solid rgba(0, 240, 255, 0.35);
+            color: #e2e8f0;
+            white-space: nowrap;
+            text-shadow: 0 1px 3px #000;
+            transition: opacity 0.2s;
+        }
+
+        /* Pulsing Beacon */
+        .beacon-ring {
+            position: absolute;
+            width: 26px;
+            height: 26px;
+            border-radius: 9999px;
+            animation: pulseRing 2.2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        @keyframes pulseRing {
+            0% { transform: scale(0.5); opacity: 0.9; }
+            85%, 100% { transform: scale(1.75); opacity: 0; }
+        }
+    </style>
+</head>
+<body class="carbon-bg relative select-none">
+
+    <!-- ===================================================================== -->
+    <!-- DUAL-ENGINE VIEWPORT CONTAINER (3D WEBGL + 2D LEAFLET GIS)            -->
+    <!-- ===================================================================== -->
+    <main id="dual-stage" class="fixed inset-0 z-0 flex">
+        <!-- 3D Digital Twin Viewport -->
+        <div id="viewport-3d" class="relative h-full w-full transition-all duration-300">
+            <canvas id="three-canvas"></canvas>
+            <!-- 3D Floating Spatial Annotations Container -->
+            <div id="labels-3d-container" class="absolute inset-0 pointer-events-none overflow-hidden z-10"></div>
+            
+            <!-- 3D Camera & Cutaway Preset Floating Bar -->
+            <div class="absolute top-20 left-1/2 -translate-x-1/2 z-20 hud-panel rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 max-w-[95vw] overflow-x-auto">
+                <span class="text-[10px] font-mono text-slate-400 uppercase px-1 hidden sm:inline">3D CAM:</span>
+                <button onclick="setCameraPreset('overview')" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 whitespace-nowrap">Overview</button>
+                <button onclick="setCameraPreset('cutaway')" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap">Sierra Cutaway</button>
+                <button onclick="setCameraPreset('intake')" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap">West Intake</button>
+                <button onclick="setCameraPreset('outfall')" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap">Pacific Outfall</button>
+                <button onclick="setCameraPreset('pasig')" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap">Pasig-Napindan</button>
+                <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
+                <button id="btn-xray" onclick="toggleSubsurfaceXray()" class="px-2 py-1 rounded-lg text-[11px] font-mono bg-amber-500/20 text-amber-300 border border-amber-400/40 whitespace-nowrap flex items-center gap-1">
+                    <i data-lucide="scan" class="w-3 h-3"></i> X-Ray Strata
+                </button>
+            </div>
+        </div>
+
+        <!-- 2D Tactical GIS Map Viewport -->
+        <div id="viewport-2d" class="hidden relative h-full w-full border-l border-cyan-500/30 transition-all duration-300">
+            <div id="map-2d"></div>
+            
+            <!-- 2D Basemap & Measure Toolbar -->
+            <div class="absolute top-20 left-1/2 -translate-x-1/2 z-20 hud-panel rounded-xl px-2.5 py-1.5 flex items-center gap-1.5">
+                <button id="bm-dark" onclick="set2DBasemap('dark')" class="px-2 py-1 rounded-lg text-[11px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-400/40">Tactical</button>
+                <button id="bm-sat" onclick="set2DBasemap('satellite')" class="px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white">Satellite</button>
+                <button id="bm-topo" onclick="set2DBasemap('terrain')" class="px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white">Topo</button>
+                <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
+                <button id="btn-measure" onclick="toggleMeasureTool()" class="px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-cyan-300 flex items-center gap-1">
+                    <i data-lucide="ruler" class="w-3 h-3"></i> <span id="measure-label">Measure</span>
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- TOP COMMAND HEADER HUD                                                -->
+    <!-- ===================================================================== -->
+    <header class="fixed top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- Brand & Basin Telemetry ID -->
+        <div class="hud-panel rounded-xl px-3.5 py-2 flex items-center gap-3 pointer-events-auto">
+            <div class="w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center shrink-0 shadow-[0_0_15px_rgba(0,240,255,0.2)]">
+                <i data-lucide="cpu" class="w-5 h-5 text-cyan-400"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span class="text-[10px] font-mono uppercase tracking-widest text-cyan-400">DUAL-ENGINE GIS // LUZON TRANS-BASIN DIGITAL TWIN</span>
+                </div>
+                <h1 class="text-xs sm:text-sm md:text-base font-bold text-white tracking-tight">
+                    Laguna de Bay – Pacific Ocean Hydrodynamic Interconnection
+                </h1>
+            </div>
+        </div>
+
+        <!-- Engine Mode Switcher & Report Export -->
+        <div class="hud-panel rounded-xl p-1.5 flex items-center gap-1.5 pointer-events-auto">
+            <div class="flex bg-slate-950/90 p-0.5 rounded-lg border border-slate-800">
+                <button id="mode-3d" onclick="switchViewMode('3d')" class="px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-cyan-500/25 text-cyan-300 border border-cyan-400/40 transition flex items-center gap-1">
+                    <i data-lucide="box" class="w-3.5 h-3.5"></i> 3D Twin
+                </button>
+                <button id="mode-split" onclick="switchViewMode('split')" class="hidden md:flex px-2.5 py-1 rounded-md text-xs font-mono font-semibold text-slate-400 hover:text-white transition items-center gap-1">
+                    <i data-lucide="columns" class="w-3.5 h-3.5"></i> Split 3D/2D
+                </button>
+                <button id="mode-2d" onclick="switchViewMode('2d')" class="px-2.5 py-1 rounded-md text-xs font-mono font-semibold text-slate-400 hover:text-white transition flex items-center gap-1">
+                    <i data-lucide="map" class="w-3.5 h-3.5"></i> 2D GIS
+                </button>
+            </div>
+
+            <div class="h-5 w-[1px] bg-slate-700 mx-0.5"></div>
+
+            <!-- Export Engineering Report -->
+            <button onclick="exportTelemetryReport()" title="Download JSON & CSV Telemetry Snapshot" class="px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/40 transition flex items-center gap-1.5">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">Export Report</span>
+            </button>
+
+            <!-- Mobile Drawer Toggle -->
+            <button onclick="toggleMobileDrawers()" class="lg:hidden p-1.5 rounded-lg bg-slate-800 text-cyan-300 border border-cyan-400/30">
+                <i data-lucide="sliders" class="w-4 h-4"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- LEFT HUD: HYDRODYNAMIC PHYSICS SOLVER & BOUNDARY CONDITIONS           -->
+    <!-- ===================================================================== -->
+    <aside id="left-drawer" class="fixed top-20 left-3 z-20 w-[calc(100vw-24px)] sm:w-80 max-h-[calc(100vh-255px)] overflow-y-auto hud-panel rounded-xl p-3.5 flex flex-col gap-3 transition-transform duration-300">
+        
+        <!-- Operating Mode Selector -->
+        <div>
+            <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[10px] font-mono font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                    <i data-lucide="settings-2" class="w-3.5 h-3.5"></i> System Operating Mode
+                </span>
+                <span id="op-badge" class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">GRAVITY RELIEF</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1 bg-slate-950/90 p-1 rounded-lg border border-slate-800 text-[10px] font-mono">
+                <button id="op-flood" onclick="setOperatingMode('flood')" class="py-1.5 px-1 rounded bg-cyan-500/25 text-cyan-300 border border-cyan-400/40 font-semibold">Flood Relief</button>
+                <button id="op-hydro" onclick="setOperatingMode('hydro')" class="py-1.5 px-1 rounded text-slate-400 hover:text-white">Pumped Hydro</button>
+                <button id="op-lock" onclick="setOperatingMode('lock')" class="py-1.5 px-1 rounded text-slate-400 hover:text-white">Salinity Lock</button>
+            </div>
+        </div>
+
+        <!-- Tunnel Geometry & Structural Parameters -->
+        <div class="hud-subcard rounded-lg p-2.5 space-y-2.5">
+            <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-semibold flex justify-between">
+                <span>TBM Conduit Geometry</span>
+                <span class="text-cyan-400">L = 34.8 km</span>
+            </div>
+
+            <!-- Tunnel Diameter -->
+            <div>
+                <div class="flex justify-between text-[11px] mb-0.5">
+                    <span class="text-slate-300">TBM Bore Diameter (D):</span>
+                    <span id="val-diameter" class="font-mono font-bold text-cyan-300">14.0 m</span>
+                </div>
+                <input id="inp-diameter" type="range" min="8" max="18" step="0.5" value="14.0" oninput="recomputeHydraulics()">
+            </div>
+
+            <!-- Parallel Bores & Lining Roughness -->
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="text-[10px] text-slate-400 block mb-1">Parallel Bores:</label>
+                    <select id="inp-bores" onchange="recomputeHydraulics()" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white focus:border-cyan-400 outline-none">
+                        <option value="1">1 Bore (Single)</option>
+                        <option value="2" selected>2 Bores (Twin)</option>
+                        <option value="3">3 Bores (Triple)</option>
+                        <option value="4">4 Bores (Quad)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="text-[10px] text-slate-400 block mb-1">Manning's Lining (n):</label>
+                    <select id="inp-roughness" onchange="recomputeHydraulics()" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white focus:border-cyan-400 outline-none">
+                        <option value="0.011">Steel (n=0.011)</option>
+                        <option value="0.013" selected>Precast (n=0.013)</option>
+                        <option value="0.018">Shotcrete (n=0.018)</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- Basin Boundary Conditions -->
+        <div class="hud-subcard rounded-lg p-2.5 space-y-2.5">
+            <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-semibold">
+                Basin Boundary Conditions
+            </div>
+
+            <!-- Laguna Lake Stage -->
+            <div>
+                <div class="flex justify-between text-[11px] mb-0.5">
+                    <span class="text-slate-300">Laguna Lake Stage:</span>
+                    <span id="val-lake" class="font-mono font-bold text-cyan-300">12.60 m ASL</span>
+                </div>
+                <input id="inp-lake" type="range" min="10.0" max="15.0" step="0.1" value="12.6" oninput="recomputeHydraulics()">
+            </div>
+
+            <!-- Pacific Ocean Tide / Surge -->
+            <div>
+                <div class="flex justify-between text-[11px] mb-0.5">
+                    <span class="text-slate-300">Lamon Bay Tide / Surge:</span>
+                    <span id="val-tide" class="font-mono font-bold text-sky-300">+0.40 m MSL</span>
+                </div>
+                <input id="inp-tide" type="range" min="-0.8" max="2.5" step="0.1" value="0.4" oninput="recomputeHydraulics()">
+            </div>
+
+            <!-- Monsoon Rainfall Inflow -->
+            <div>
+                <div class="flex justify-between text-[11px] mb-0.5">
+                    <span class="text-slate-300">Basin Monsoon Inflow:</span>
+                    <span id="val-inflow" class="font-mono font-bold text-amber-300">2,800 m³/s</span>
+                </div>
+                <input id="inp-inflow" type="range" min="500" max="6500" step="100" value="2800" oninput="recomputeHydraulics()">
+            </div>
+        </div>
+
+        <!-- Real-Time Physics Solver Telemetry Grid -->
+        <div class="grid grid-cols-2 gap-1.5 font-mono">
+            <div class="hud-subcard p-2 rounded-lg border-l-2 border-l-cyan-400">
+                <div class="text-[9px] text-slate-400 uppercase">Spillway Discharge Q</div>
+                <div id="out-q" class="text-sm font-bold text-cyan-300">1,642 m³/s</div>
+                <div id="out-vel" class="text-[9px] text-slate-400">V = 5.33 m/s</div>
+            </div>
+            <div class="hud-subcard p-2 rounded-lg border-l-2 border-l-emerald-400">
+                <div class="text-[9px] text-slate-400 uppercase">Lake Drawdown Rate</div>
+                <div id="out-drawdown" class="text-sm font-bold text-emerald-300">-0.64 cm/hr</div>
+                <div id="out-net" class="text-[9px] text-slate-400">Net: -1,158 m³/s</div>
+            </div>
+            <div class="hud-subcard p-2 rounded-lg border-l-2 border-l-amber-400">
+                <div class="text-[9px] text-slate-400 uppercase">Head Loss / Hydro Power</div>
+                <div id="out-headloss" class="text-sm font-bold text-amber-300">8.42 m ΔH</div>
+                <div id="out-power" class="text-[9px] text-amber-400/90">62.4 MW Potential</div>
+            </div>
+            <div class="hud-subcard p-2 rounded-lg border-l-2 border-l-purple-400">
+                <div class="text-[9px] text-slate-400 uppercase">Flow Regime (Re / Fr)</div>
+                <div id="out-reynolds" class="text-sm font-bold text-purple-300">Re 6.2×10⁷</div>
+                <div id="out-froude" class="text-[9px] text-slate-400">Fr = 0.45 (Subcrit)</div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ===================================================================== -->
+    <!-- RIGHT HUD: 24-HR TYPHOON HYDROGRAPH SIMULATOR & NODE INSPECTOR        -->
+    <!-- ===================================================================== -->
+    <aside id="right-drawer" class="hidden lg:flex fixed top-20 right-3 z-20 w-80 max-h-[calc(100vh-255px)] overflow-y-auto hud-panel rounded-xl p-3.5 flex-col gap-3">
+        
+        <!-- 24-Hour Typhoon Hydrograph Simulator -->
+        <div>
+            <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                    <i data-lucide="cloud-rain" class="w-3.5 h-3.5"></i> 24-Hr Typhoon Ondoy/Habagat Sim
+                </span>
+                <button id="btn-sim-play" onclick="toggleHydrographSim()" class="px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-400/40 text-[10px] font-mono flex items-center gap-1">
+                    <i id="sim-play-icon" data-lucide="play" class="w-3 h-3"></i> <span id="sim-play-text">Run 24h</span>
+                </button>
+            </div>
+
+            <div class="hud-subcard rounded-lg p-2 space-y-2">
+                <div class="relative w-full h-32 bg-slate-950 rounded border border-slate-800 overflow-hidden">
+                    <canvas id="hydrograph-canvas" class="w-full h-full block"></canvas>
+                </div>
+                <div>
+                    <div class="flex justify-between text-[10px] font-mono text-slate-400 mb-0.5">
+                        <span>Storm Timeline: <strong id="sim-hour-lbl" class="text-white">T+06:00 hr</strong></span>
+                        <span id="sim-peak-lbl" class="text-amber-300">Peak Inflow: 5,400 m³/s</span>
+                    </div>
+                    <input id="sim-scrubber" type="range" min="0" max="24" step="0.5" value="6" oninput="scrubHydrograph(this.value)">
+                </div>
+                <div class="flex items-center justify-between text-[9px] font-mono text-slate-400 pt-0.5 border-t border-slate-800/80">
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Inflow</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-cyan-400"></span>Pacific Q</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Lake Stage</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Geological & Infrastructure Sector Inspector -->
+        <div class="hud-subcard rounded-lg p-2.5 space-y-2">
+            <div class="flex items-center justify-between">
+                <span id="insp-tag" class="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">EAST BAY INTAKE</span>
+                <span id="insp-elev" class="text-[10px] font-mono text-amber-300">+11.5m ASL</span>
+            </div>
+            <h2 id="insp-title" class="text-xs font-bold text-white">Siniloan–Pililla Deep Intake Portal</h2>
+            <p id="insp-desc" class="text-[11px] text-slate-300 leading-relaxed">
+                Multi-bay radial intake gates with trash-rack screens and sediment settling basin on Laguna East Bay, feeding twin deep-rock TBM bores toward Lamon Bay.
+            </p>
+            <div class="grid grid-cols-2 gap-1.5 text-[10px] font-mono pt-1">
+                <div class="bg-slate-950 p-1.5 rounded border border-slate-800">
+                    <span class="text-slate-500 block text-[8px]">COORDINATES</span>
+                    <span id="insp-coords" class="text-slate-200">14.428°N, 121.432°E</span>
+                </div>
+                <div class="bg-slate-950 p-1.5 rounded border border-slate-800">
+                    <span class="text-slate-500 block text-[8px]">GEOLOGY / FAULT</span>
+                    <span id="insp-geo" class="text-emerald-300">Alluvial / Basalt</span>
+                </div>
+            </div>
+
+            <!-- Sector Jump Pills -->
+            <div class="flex flex-wrap gap-1 pt-1" id="sector-pills"></div>
+        </div>
+
+        <!-- 2D Layer Visibility Matrix -->
+        <div class="hud-subcard rounded-lg p-2.5 space-y-1.5 text-[11px]">
+            <div class="text-[10px] font-mono uppercase text-slate-400 font-semibold">GIS Sub-Basin & Fault Layers</div>
+            <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-slate-300">5 Watershed Sub-Basin Polygons</span>
+                <input type="checkbox" checked onchange="toggle2DGroup('basins', this.checked)" class="accent-cyan-400">
+            </label>
+            <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-slate-300">Active Fault Lines (VFS & PFZ)</span>
+                <input type="checkbox" checked onchange="toggle2DGroup('faults', this.checked)" class="accent-crimson-500">
+            </label>
+            <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-slate-300">Trans-Basin Tunnel & Flow Vectors</span>
+                <input type="checkbox" checked onchange="toggle2DGroup('tunnel', this.checked)" class="accent-cyan-400">
+            </label>
+        </div>
+    </aside>
+
+    <!-- ===================================================================== -->
+    <!-- BOTTOM HUD: LONGITUDINAL GEOLOGICAL & HYDRAULIC GRADE LINE (HGL)      -->
+    <!-- ===================================================================== -->
+    <section class="fixed bottom-3 left-3 right-3 z-20 hud-panel rounded-xl p-2.5 flex flex-col gap-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <i data-lucide="activity" class="w-4 h-4 text-cyan-400"></i>
+                <h3 class="text-[11px] font-mono font-bold uppercase tracking-wider text-white">
+                    Longitudinal Geological Profile, Fault Crossings & Hydraulic Grade Line (HGL) — 62 km Transect
+                </h3>
+            </div>
+            <div class="flex items-center gap-3 text-[10px] font-mono">
+                <span class="flex items-center gap-1 text-amber-300"><span class="w-2.5 h-0.5 bg-amber-400 inline-block"></span>Sierra Madre DEM</span>
+                <span class="flex items-center gap-1 text-cyan-300"><span class="w-2.5 h-0.5 bg-cyan-400 inline-block"></span>TBM Tunnel</span>
+                <span class="flex items-center gap-1 text-emerald-300"><span class="w-2.5 h-0.5 border-t border-dashed border-emerald-400 inline-block"></span>Hydraulic Grade Line (HGL)</span>
+                <span class="hidden sm:flex items-center gap-1 text-red-400"><span class="w-2 h-2 bg-red-500/50 border border-red-400 inline-block"></span>Fault Zones</span>
+            </div>
+        </div>
+
+        <div class="relative w-full h-28 sm:h-32 bg-slate-950/95 rounded-lg border border-slate-800 overflow-hidden">
+            <canvas id="hgl-canvas" class="w-full h-full block cursor-crosshair"></canvas>
+            <div id="hgl-tooltip" class="hidden absolute top-1.5 right-2 bg-slate-900/95 border border-cyan-400/50 rounded px-2.5 py-1 text-[10px] font-mono text-slate-200 pointer-events-none shadow-lg">
+                Chainage: <span id="tt-km" class="text-cyan-300">0.0 km</span> | DEM: <span id="tt-dem" class="text-amber-300">0 m</span> | HGL: <span id="tt-hgl" class="text-emerald-300">0.0 m</span> | Strata: <span id="tt-rock" class="text-purple-300">Basalt</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- Notification Toast for Exports / Measurements -->
+    <div id="toast-box" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden bg-slate-900/95 border border-emerald-400/60 text-emerald-200 px-4 py-2 rounded-xl text-xs font-mono shadow-2xl"></div>
+
+    <script>
+        lucide.createIcons();
+
+        // =========================================================================
+        // 1. MASTER GEOSPATIAL & ENGINEERING DATASET (CENTRAL/SOUTHERN LUZON)
+        // =========================================================================
+        const sectorsData = [
+            {
+                id: 'intake',
+                tag: 'WEST PORTAL INTAKE',
+                title: 'Siniloan–Pililla East Bay Intake',
+                coords: [14.428, 121.432],
+                pos3D: [-3.5, 0.4, -2.5],
+                elev: '+11.5m ASL',
+                geo: 'Quaternary Alluvium / Tuff',
+                desc: 'Radial flood-control gate structure & vortex sediment exclusion basin at the eastern margin of Laguna de Bay.'
+            },
+            {
+                id: 'vfs',
+                tag: 'FAULT CROSSING',
+                title: 'West/East Valley Fault Articulated Joint',
+                coords: [14.435, 121.475],
+                pos3D: [1.5, -0.3, -2.2],
+                elev: '-2.0m Invert',
+                geo: 'Seismic Flexible Steel Liner',
+                desc: 'Double-walled seismic slip-joint chamber engineered to absorb up to 3.5m of strike-slip displacement across the Sierra foothills.'
+            },
+            {
+                id: 'ridge',
+                tag: 'DEEP TBM BORE',
+                title: 'Sierra Madre Main Divide Tunnel',
+                coords: [14.442, 121.535],
+                pos3D: [11.0, -0.4, -1.8],
+                elev: '1,120m Overburden',
+                geo: 'Cretaceous Ophiolite & Basalt',
+                desc: 'Deep hard-rock TBM tunnel section passing beneath the Sierra Madre drainage divide separating Laguna and Pacific basins.'
+            },
+            {
+                id: 'pfz',
+                tag: 'INFANTA FAULT ZONE',
+                title: 'Philippine Fault Zone (Infanta Segment)',
+                coords: [14.450, 121.615],
+                pos3D: [21.5, -0.5, -1.4],
+                elev: '-4.5m Invert',
+                geo: 'Brecciated Greywacke / Grout Curtain',
+                desc: 'High-pressure consolidation grouting and articulated steel-lined tunnel vault crossing the active Philippine Fault Zone.'
+            },
+            {
+                id: 'outfall',
+                tag: 'EAST PACIFIC OUTFALL',
+                title: 'Lamon Bay / Agos Delta Surge Outfall',
+                coords: [14.452, 121.692],
+                pos3D: [31.5, 0.2, -1.0],
+                elev: '0.0m MSL (Tidal)',
+                geo: 'Coastal Deltaic Sand / Riprap',
+                desc: 'Submerged multi-port diffuser & automatic storm-surge flap gates discharging floodwaters into Lamon Bay / Philippine Sea.'
+            },
+            {
+                id: 'pasig',
+                tag: 'EXISTING OUTLET',
+                title: 'Napindan–Pasig–Manggahan Complex',
+                coords: [14.532, 121.088],
+                pos3D: [-34.0, 0.4, -11.5],
+                elev: '+10.8m ASL',
+                geo: 'Manila Bay Deltaic Plain',
+                desc: 'Existing western outlet to Manila Bay. Relieved of peak Marikina–Manggahan flood backwater when the Pacific Spillway operates.'
+            }
+        ];
+
+        // State Object for Real-Time Physics & Simulation
+        const simState = {
+            mode: 'flood',        // 'flood' | 'hydro' | 'lock'
+            diameter: 14.0,       // meters
+            bores: 2,             // count
+            roughness: 0.013,     // Manning's n
+            lakeStage: 12.6,      // m ASL
+            oceanTide: 0.4,       // m MSL
+            inflow: 2800,         // m3/s
+            tunnelLength: 34800,  // meters (34.8 km)
+            dischargeQ: 0,
+            velocityV: 0,
+            headLoss: 0,
+            hydroPowerMW: 0,
+            drawdownCmHr: 0,
+            netBalance: 0,
+            reynolds: 0,
+            froude: 0,
+            xrayActive: true,
+            viewMode: '3d'
+        };
+
+        // =========================================================================
+        // 2. HYDRODYNAMIC PHYSICS ENGINE (MANNING / DARCY-WEISBACH SOLVER)
+        // =========================================================================
+        function recomputeHydraulics() {
+            simState.diameter = parseFloat(document.getElementById('inp-diameter').value);
+            simState.bores = parseInt(document.getElementById('inp-bores').value);
+            simState.roughness = parseFloat(document.getElementById('inp-roughness').value);
+            simState.lakeStage = parseFloat(document.getElementById('inp-lake').value);
+            simState.oceanTide = parseFloat(document.getElementById('inp-tide').value);
+            simState.inflow = parseFloat(document.getElementById('inp-inflow').value);
+
+            // Update Input Labels
+            document.getElementById('val-diameter').textContent = `${simState.diameter.toFixed(1)} m`;
+            document.getElementById('val-lake').textContent = `${simState.lakeStage.toFixed(2)} m ASL`;
+            document.getElementById('val-tide').textContent = `${simState.oceanTide >= 0 ? '+' : ''}${simState.oceanTide.toFixed(2)} m MSL`;
+            document.getElementById('val-inflow').textContent = `${simState.inflow.toLocaleString()} m³/s`;
+
+            const g = 9.81;
+            const nu = 1.004e-6; // Kinematic viscosity of water at 20°C (m²/s)
+            const D = simState.diameter;
+            const A_single = Math.PI * Math.pow(D / 2, 2);
+            const R_h = D / 4; // Hydraulic radius for full circular conduit
+            const L = simState.tunnelLength;
+            const n = simState.roughness;
+
+            // Convert Manning's n to Darcy-Weisbach friction factor f: f = 8 * g * n^2 / R_h^(1/3)
+            const f = (8 * g * Math.pow(n, 2)) / Math.pow(R_h, 1 / 3);
+            const K_minor = 2.4; // Intake, bend, fault-joint, and diffuser exit loss coefficients
+
+            const grossHead = simState.lakeStage - simState.oceanTide;
+            let Q_total = 0;
+            let V = 0;
+            let h_f = 0;
+            let powerMW = 0;
+
+            if (simState.mode === 'lock' || grossHead <= 0.15) {
+                // Salinity Lock Gate Closed or Reverse Tide Surge Protection
+                Q_total = 0;
+                V = 0;
+                h_f = 0;
+                powerMW = 0;
+            } else if (simState.mode === 'flood') {
+                // Pressurized Conduit Energy Equation: dH = (f * L / D + K_minor) * V^2 / (2g)
+                const resistanceCoeff = (f * L / D) + K_minor;
+                V = Math.sqrt((2 * g * grossHead) / resistanceCoeff);
+                Q_total = V * A_single * simState.bores;
+                h_f = grossHead; // Full available head dissipated in friction & exit velocity
+                // Run-of-tunnel low-head bulb turbine recovery (approx 35% of residual head)
+                powerMW = (1000 * g * Q_total * (grossHead * 0.32) * 0.86) / 1e6;
+            } else if (simState.mode === 'hydro') {
+                // Pumped-Storage / Peaking Hydropower Generation Mode (throttled for optimal net head)
+                const resistanceCoeff = (f * L / D) + K_minor;
+                V = 0.72 * Math.sqrt((2 * g * grossHead) / resistanceCoeff);
+                Q_total = V * A_single * simState.bores;
+                h_f = resistanceCoeff * (V * V) / (2 * g);
+                const netHead = Math.max(0, grossHead - h_f);
+                powerMW = (1000 * g * Q_total * netHead * 0.91) / 1e6;
+            }
+
+            // Existing Pasig River outflow (~180 to 420 m³/s depending on lake stage)
+            const pasigQ = Math.max(50, (simState.lakeStage - 9.8) * 140);
+            const totalOutflow = Q_total + pasigQ;
+            const netBalance = simState.inflow - totalOutflow; // m³/s (+ means lake rising, - means lake receding)
+
+            // Laguna de Bay surface area ~911 km² = 9.11e8 m²
+            // Drawdown / Rise rate in cm/hr = (netBalance * 3600 / 9.11e8) * 100
+            const rateCmHr = (netBalance * 3600 / 9.11e8) * 100;
+
+            const Re = (V * D) / nu;
+            const Fr = V / Math.sqrt(g * D);
+
+            simState.dischargeQ = Q_total;
+            simState.velocityV = V;
+            simState.headLoss = h_f;
+            simState.hydroPowerMW = powerMW;
+            simState.drawdownCmHr = rateCmHr;
+            simState.netBalance = netBalance;
+            simState.reynolds = Re;
+            simState.froude = Fr;
+
+            // Update HUD Readouts
+            document.getElementById('out-q').textContent = `${Math.round(Q_total).toLocaleString()} m³/s`;
+            document.getElementById('out-vel').textContent = `V = ${V.toFixed(2)} m/s`;
+
+            const ddEl = document.getElementById('out-drawdown');
+            ddEl.textContent = `${rateCmHr >= 0 ? '+' : ''}${rateCmHr.toFixed(2)} cm/hr`;
+            ddEl.className = rateCmHr <= 0 ? 'text-sm font-bold text-emerald-300' : 'text-sm font-bold text-red-400';
+            document.getElementById('out-net').textContent = `Net: ${netBalance >= 0 ? '+' : ''}${Math.round(netBalance).toLocaleString()} m³/s`;
+
+            document.getElementById('out-headloss').textContent = `${h_f.toFixed(2)} m ΔH`;
+            document.getElementById('out-power').textContent = `${powerMW.toFixed(1)} MW ${simState.mode === 'hydro' ? 'Peak Gen' : 'Recovery'}`;
+
+            document.getElementById('out-reynolds').textContent = Re > 0 ? `Re ${(Re / 1e7).toFixed(1)}×10⁷` : 'Re = 0 (Static)';
+            document.getElementById('out-froude').textContent = `Fr = ${Fr.toFixed(2)} (${Fr < 1 ? 'Subcrit' : 'Supercrit'})`;
+
+            // Update 3D Water Level & 2D Flow Animation
+            update3DWaterLevel();
+            update2DFlowVisuals();
+            drawHGLProfile();
+        }
+
+        function setOperatingMode(mode) {
+            simState.mode = mode;
+            const badge = document.getElementById('op-badge');
+            ['flood', 'hydro', 'lock'].forEach(m => {
+                const btn = document.getElementById(`op-${m}`);
+                if (m === mode) {
+                    btn.className = 'py-1.5 px-1 rounded bg-cyan-500/25 text-cyan-300 border border-cyan-400/40 font-semibold';
+                } else {
+                    btn.className = 'py-1.5 px-1 rounded text-slate-400 hover:text-white';
+                }
+            });
+
+            if (mode === 'flood') {
+                badge.textContent = 'GRAVITY RELIEF';
+                badge.className = 'text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+            } else if (mode === 'hydro') {
+                badge.textContent = 'HYDRO TURBINE';
+                badge.className = 'text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40';
+            } else {
+                badge.textContent = 'SURGE LOCKED';
+                badge.className = 'text-[9px] font-mono px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/40';
+            }
+            recomputeHydraulics();
+        }
+
+        // =========================================================================
+        // 3. 3D WEBGL DIGITAL TWIN ENGINE (THREE.JS)
+        // =========================================================================
+        const threeCanvas = document.getElementById('three-canvas');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x060b14);
+        scene.fog = new THREE.FogExp2(0x060b14, 0.0052);
+
+        const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 500);
+        camera.position.set(2, 48, 66);
+
+        const renderer = new THREE.WebGLRenderer({ canvas: threeCanvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.06;
+        controls.maxPolarAngle = Math.PI * 0.48;
+        controls.minDistance = 12;
+        controls.maxDistance = 140;
+        controls.target.set(4, 0, -2);
+
+        // Lighting Setup
+        const ambientLight = new THREE.AmbientLight(0x38bdf8, 0.45);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
+        dirLight.position.set(45, 75, 35);
+        scene.add(dirLight);
+
+        const rimLight = new THREE.DirectionalLight(0x00f0ff, 0.55);
+        rimLight.position.set(-50, 30, -40);
+        scene.add(rimLight);
+
+        // --- Procedural High-Resolution DEM Mesh (Central/Southern Luzon) ---
+        // World coordinates: X from -55 (Manila Bay) to +55 (Pacific Ocean), Z from -38 (North) to +38 (South)
+        const segX = 160;
+        const segZ = 110;
+        const sizeX = 110;
+        const sizeZ = 76;
+
+        function computeLuzonElevation(x, z) {
+            // 1. Manila Bay (Far West: x < -37)
+            if (x < -37) {
+                return -2.2 - Math.max(0, (-37 - x) * 0.25);
+            }
+
+            // 2. Laguna de Bay Multi-Bay Basin (x: -32 to -2, z: -12 to +16)
+            // West Bay lobe
+            const dWest = Math.hypot((x + 24) / 8.5, (z + 1) / 11.5);
+            // Central Bay lobe
+            const dCent = Math.hypot((x + 12) / 7.5, (z + 1) / 10.5);
+            // East Bay lobe
+            const dEast = Math.hypot((x + 4) / 4.2, (z + 2) / 7.5);
+            // South Bay lobe
+            const dSouth = Math.hypot((x + 15) / 11.0, (z - 10) / 6.5);
+            // Talim Island ridge inside lake
+            const dTalim = Math.hypot((x + 16.5) / 1.6, (z - 2.5) / 5.2);
+
+            const lakeMask = Math.min(dWest, dCent, dEast, dSouth);
+            if (lakeMask < 1.0 && dTalim > 1.0) {
+                return -1.4 + lakeMask * 0.8; // Submerged lake bathymetry
+            }
+            if (dTalim <= 1.0) {
+                return (1.0 - dTalim) * 3.8 + 0.3; // Talim Island peak
+            }
+
+            // 3. Sierra Madre Mountain Range Barrier (x: +2 to +26)
+            const ridgeCenter = 13.5 - z * 0.14; // NW-SE trending spine
+            const distRidge = Math.abs(x - ridgeCenter);
+            let mountainH = 0;
+            if (distRidge < 16) {
+                const norm = 1 - distRidge / 16;
+                // Multi-frequency procedural ridgeline detail
+                const harmonic = Math.sin(x * 0.45 + z * 0.3) * 1.4 + Math.cos(z * 0.65 - x * 0.2) * 1.1;
+                mountainH = Math.pow(norm, 1.55) * 14.5 + harmonic * norm;
+            }
+
+            // 4. Caliraya-Lumot Plateau & Reservoir (x: +6 to +12, z: +10 to +16)
+            const dCaliraya = Math.hypot((x - 8.5) / 2.8, (z - 13) / 2.2);
+            if (dCaliraya < 1.0) {
+                mountainH = Math.max(3.2, mountainH * 0.55);
+            }
+
+            // 5. Pacific Ocean / Lamon Bay Coastline (x > +29)
+            const coastLine = 29.5 + Math.sin(z * 0.16) * 2.2 - z * 0.08;
+            if (x > coastLine) {
+                return -1.5 - (x - coastLine) * 0.42; // Continental shelf drop-off into Philippine Sea
+            }
+
+            // Coastal & Lowland plains
+            const basePlain = 0.45 + Math.sin(x * 0.2) * 0.25 + Math.cos(z * 0.25) * 0.25;
+            return Math.max(0.2, basePlain + mountainH);
+        }
+
+        const terrainGeo = new THREE.PlaneGeometry(sizeX, sizeZ, segX, segZ);
+        terrainGeo.rotateX(-Math.PI / 2);
+
+        const posAttr = terrainGeo.attributes.position;
+        const colors = [];
+        const colorObj = new THREE.Color();
+
+        for (let i = 0; i < posAttr.count; i++) {
+            const x = posAttr.getX(i);
+            const z = posAttr.getZ(i);
+            const y = computeLuzonElevation(x, z);
+            posAttr.setY(i, y);
+
+            // Hypsometric Vertex Coloring (Bathymetry -> Lowland -> Forest -> Alpine Peak)
+            if (y < -0.2) {
+                colorObj.setHex(0x082f49); // Deep bathymetry
+            } else if (y < 1.5) {
+                colorObj.setHex(0x134e4a); // Alluvial plain / Metro Manila / Infanta coast
+            } else if (y < 6.5) {
+                colorObj.setHex(0x14532d); // Sierra Madre tropical montane forest
+            } else if (y < 11.5) {
+                colorObj.setHex(0x3f6212); // Upper mossy ridge
+            } else {
+                colorObj.setHex(0xd97706); // High peak contour highlight
+            }
+            colors.push(colorObj.r, colorObj.g, colorObj.b);
+        }
+
+        terrainGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        terrainGeo.computeVertexNormals();
+
+        const terrainMat = new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.82,
+            metalness: 0.12,
+            transparent: true,
+            opacity: 0.78, // Semi-translucent for X-Ray subsurface tunnel inspection
+            side: THREE.DoubleSide
+        });
+
+        const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+        scene.add(terrainMesh);
+
+        // Subtle Tactical Topographic Wireframe Grid Overlay
+        const wireMat = new THREE.MeshBasicMaterial({
+            color: 0x00f0ff,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.055
+        });
+        const terrainWire = new THREE.Mesh(terrainGeo, wireMat);
+        terrainWire.position.y = 0.03;
+        scene.add(terrainWire);
+
+        // --- Dynamic Translucent Water Plane (Laguna Lake + Manila Bay + Pacific Ocean) ---
+        const waterGeo = new THREE.PlaneGeometry(sizeX, sizeZ, 32, 32);
+        waterGeo.rotateX(-Math.PI / 2);
+        const waterMat = new THREE.MeshPhysicalMaterial({
+            color: 0x0284c7,
+            emissive: 0x0369a1,
+            emissiveIntensity: 0.25,
+            roughness: 0.18,
+            metalness: 0.1,
+            transparent: true,
+            opacity: 0.68
+        });
+        const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+        waterMesh.position.y = 0.15;
+        scene.add(waterMesh);
+
+        // --- Subsurface Trans-Basin Tunnel Bore & Volumetric Flow Particles ---
+        const tunnelCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-3.5, 0.1, -2.5),  // East Bay Intake Portal
+            new THREE.Vector3(2.5, -0.4, -2.2),  // Valley Fault Crossing
+            new THREE.Vector3(12.0, -0.5, -1.8), // Deep Sierra Madre Divide
+            new THREE.Vector3(22.0, -0.6, -1.4), // Infanta Fault Crossing
+            new THREE.Vector3(31.5, -0.3, -1.0)  // Lamon Bay Pacific Outfall
+        ]);
+
+        const tunnelTubeGeo = new THREE.TubeGeometry(tunnelCurve, 64, 0.55, 16, false);
+        const tunnelTubeMat = new THREE.MeshStandardMaterial({
+            color: 0x00f0ff,
+            emissive: 0x00f0ff,
+            emissiveIntensity: 0.65,
+            transparent: true,
+            opacity: 0.55,
+            roughness: 0.2
+        });
+        const tunnelMesh = new THREE.Mesh(tunnelTubeGeo, tunnelTubeMat);
+        scene.add(tunnelMesh);
+
+        // Outer Structural Casing Ring Glow
+        const tunnelOuterGeo = new THREE.TubeGeometry(tunnelCurve, 64, 0.85, 12, false);
+        const tunnelOuterMat = new THREE.MeshBasicMaterial({
+            color: 0xf59e0b,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.28
+        });
+        scene.add(new THREE.Mesh(tunnelOuterGeo, tunnelOuterMat));
+
+        // Pasig River Western Outlet Tube
+        const pasigCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-28.5, 0.15, -9.5),
+            new THREE.Vector3(-33.5, 0.15, -11.5),
+            new THREE.Vector3(-39.5, 0.10, -13.0)
+        ]);
+        const pasigMesh = new THREE.Mesh(
+            new THREE.TubeGeometry(pasigCurve, 24, 0.35, 8, false),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 })
+        );
+        scene.add(pasigMesh);
+
+        // Animated Volumetric Water Particles inside Tunnel & Rivers
+        const particleCount = 140;
+        const particleGeo = new THREE.BufferGeometry();
+        const particlePositions = new Float32Array(particleCount * 3);
+        const particleProgress = new Float32Array(particleCount);
+
+        for (let i = 0; i < particleCount; i++) {
+            particleProgress[i] = i / particleCount;
+            const pt = tunnelCurve.getPoint(particleProgress[i]);
+            particlePositions[i * 3] = pt.x;
+            particlePositions[i * 3 + 1] = pt.y;
+            particlePositions[i * 3 + 2] = pt.z;
+        }
+        particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+
+        const particleMat = new THREE.PointsMaterial({
+            color: 0xffffff,
+            size: 0.65,
+            transparent: true,
+            opacity: 0.95
+        });
+        const flowParticles = new THREE.Points(particleGeo, particleMat);
+        scene.add(flowParticles);
+
+        // 3D Sector Beacon Meshes
+        const beaconMeshes = [];
+        sectorsData.forEach(sec => {
+            const geom = new THREE.SphereGeometry(0.65, 16, 16);
+            const mat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+            const mesh = new THREE.Mesh(geom, mat);
+            mesh.position.set(...sec.pos3D);
+            scene.add(mesh);
+            beaconMeshes.push({ mesh, data: sec });
+        });
+
+        // Create 3D Floating Labels in DOM
+        const labelsContainer = document.getElementById('labels-3d-container');
+        const labelElements = sectorsData.map(sec => {
+            const div = document.createElement('div');
+            div.className = 'label-3d';
+            div.textContent = sec.title.split(' ')[0] + ' (' + sec.elev + ')';
+            labelsContainer.appendChild(div);
+            return { div, pos: new THREE.Vector3(...sec.pos3D) };
+        });
+
+        function update3DLabels() {
+            const container = document.getElementById('viewport-3d');
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+            labelElements.forEach(item => {
+                const projected = item.pos.clone().project(camera);
+                if (projected.z > 1 || simState.viewMode === '2d') {
+                    item.div.style.opacity = '0';
+                } else {
+                    const x = (projected.x * 0.5 + 0.5) * w;
+                    const y = (-(projected.y * 0.5) + 0.5) * h;
+                    item.div.style.left = `${x}px`;
+                    item.div.style.top = `${y - 16}px`;
+                    item.div.style.opacity = '0.92';
+                }
+            });
+        }
+
+        function update3DWaterLevel() {
+            // Map 10.0m - 15.0m ASL to 3D vertical water plane elevation
+            const normalizedY = -0.15 + (simState.lakeStage - 10.0) * 0.16;
+            waterMesh.position.y = normalizedY;
+            tunnelMesh.scale.set(1, simState.diameter / 14.0, simState.diameter / 14.0);
+        }
+
+        function toggleSubsurfaceXray() {
+            simState.xrayActive = !simState.xrayActive;
+            const btn = document.getElementById('btn-xray');
+            if (simState.xrayActive) {
+                terrainMat.opacity = 0.74;
+                btn.className = 'px-2 py-1 rounded-lg text-[11px] font-mono bg-amber-500/20 text-amber-300 border border-amber-400/40 whitespace-nowrap flex items-center gap-1';
+            } else {
+                terrainMat.opacity = 1.0;
+                btn.className = 'px-2 py-1 rounded-lg text-[11px] font-mono bg-slate-800 text-slate-300 border border-slate-700 whitespace-nowrap flex items-center gap-1';
+            }
+        }
+
+        // Smooth Camera Preset Flight
+        let targetCamPos = null;
+        let targetLookAt = null;
+
+        function setCameraPreset(preset) {
+            document.querySelectorAll('.cam-btn').forEach(b => {
+                b.className = 'cam-btn px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap';
+            });
+            event.target.className = 'cam-btn px-2 py-1 rounded-lg text-[11px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 whitespace-nowrap';
+
+            if (preset === 'overview') {
+                targetCamPos = new THREE.Vector3(2, 48, 66);
+                targetLookAt = new THREE.Vector3(4, 0, -2);
+            } else if (preset === 'cutaway') {
+                targetCamPos = new THREE.Vector3(12, 16, 32);
+                targetLookAt = new THREE.Vector3(12, 1, -2);
+                if (!simState.xrayActive) toggleSubsurfaceXray();
+            } else if (preset === 'intake') {
+                targetCamPos = new THREE.Vector3(-16, 15, 16);
+                targetLookAt = new THREE.Vector3(-3.5, 0.5, -2.5);
+                selectSector(sectorsData[0]);
+            } else if (preset === 'outfall') {
+                targetCamPos = new THREE.Vector3(46, 16, 16);
+                targetLookAt = new THREE.Vector3(31.5, 0.2, -1.0);
+                selectSector(sectorsData[4]);
+            } else if (preset === 'pasig') {
+                targetCamPos = new THREE.Vector3(-42, 22, 12);
+                targetLookAt = new THREE.Vector3(-32, 0.5, -10);
+                selectSector(sectorsData[5]);
+            }
+        }
+
+        // 3D Animation Loop
+        function animate3D() {
+            requestAnimationFrame(animate3D);
+
+            // Smooth Camera Interpolation
+            if (targetCamPos && targetLookAt) {
+                camera.position.lerp(targetCamPos, 0.06);
+                controls.target.lerp(targetLookAt, 0.06);
+                if (camera.position.distanceTo(targetCamPos) < 0.25) {
+                    targetCamPos = null;
+                    targetLookAt = null;
+                }
+            }
+
+            // Animate Subsurface Tunnel Flow Particles proportional to Velocity V
+            const speed = simState.velocityV * 0.0014;
+            if (speed > 0) {
+                const posArr = flowParticles.geometry.attributes.position.array;
+                for (let i = 0; i < particleCount; i++) {
+                    particleProgress[i] = (particleProgress[i] + speed) % 1.0;
+                    const pt = tunnelCurve.getPoint(particleProgress[i]);
+                    posArr[i * 3] = pt.x;
+                    posArr[i * 3 + 1] = pt.y + Math.sin(particleProgress[i] * 40) * 0.12;
+                    posArr[i * 3 + 2] = pt.z + Math.cos(particleProgress[i] * 40) * 0.12;
+                }
+                flowParticles.geometry.attributes.position.needsUpdate = true;
+                flowParticles.visible = true;
+            } else {
+                flowParticles.visible = false;
+            }
+
+            controls.update();
+            update3DLabels();
+            renderer.render(scene, camera);
+        }
+
+        // =========================================================================
+        // 4. 2D TACTICAL GIS MAP ENGINE (LEAFLET.JS)
+        // =========================================================================
+        const map2D = L.map('map-2d', {
+            center: [14.44, 121.39],
+            zoom: 10,
+            zoomControl: false
+        });
+        L.control.zoom({ position: 'bottomright' }).addTo(map2D);
+
+        const tileLayers2D = {
+            dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; OSM &copy; CARTO | HYDRO-TWIN GIS',
+                maxZoom: 18
+            }),
+            satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: 'Tiles &copy; Esri Maxar',
+                maxZoom: 18
+            }),
+            terrain: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+                attribution: 'Tiles &copy; Esri Topo',
+                maxZoom: 18
+            })
+        };
+        tileLayers2D.dark.addTo(map2D);
+
+        function set2DBasemap(mode) {
+            Object.values(tileLayers2D).forEach(l => map2D.removeLayer(l));
+            tileLayers2D[mode].addTo(map2D);
+            ['dark', 'sat', 'topo'].forEach(k => {
+                const btn = document.getElementById(`bm-${k}`);
+                if ((k === 'sat' && mode === 'satellite') || (k === 'topo' && mode === 'terrain') || k === mode) {
+                    btn.className = 'px-2 py-1 rounded-lg text-[11px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-400/40';
+                } else {
+                    btn.className = 'px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white';
+                }
+            });
+        }
+
+        const groups2D = {
+            basins: L.layerGroup().addTo(map2D),
+            faults: L.layerGroup().addTo(map2D),
+            tunnel: L.layerGroup().addTo(map2D)
+        };
+
+        // 5 Watershed Sub-Basin Polygons
+        const subBasins = [
+            { name: 'Marikina–Pasig Sub-Basin', color: '#818cf8', coords: [[14.74, 121.08], [14.74, 121.25], [14.54, 121.22], [14.53, 121.05]] },
+            { name: 'Laguna East Bay Sub-Basin', color: '#0ea5e9', coords: [[14.54, 121.22], [14.52, 121.44], [14.32, 121.46], [14.35, 121.25]] },
+            { name: 'Pagsanjan–Caliraya Sub-Basin', color: '#10b981', coords: [[14.35, 121.38], [14.34, 121.56], [14.18, 121.55], [14.20, 121.35]] },
+            { name: 'Kaliwa–Kanan–Agos Pacific Basin', color: '#f59e0b', coords: [[14.70, 121.34], [14.68, 121.66], [14.42, 121.70], [14.45, 121.44]] },
+            { name: 'Umiray Northern Pacific Basin', color: '#38bdf8', coords: [[14.84, 121.36], [14.84, 121.64], [14.68, 121.66], [14.70, 121.34]] }
+        ];
+
+        subBasins.forEach(sb => {
+            L.polygon(sb.coords, {
+                color: sb.color,
+                weight: 1.2,
+                dashArray: '4 4',
+                fillColor: sb.color,
+                fillOpacity: 0.11
+            }).bindPopup(`<div class="text-xs font-mono"><strong class="text-cyan-300">${sb.name}</strong><br>Hydrographic Catchment Sector</div>`).addTo(groups2D.basins);
+        });
+
+        // Laguna de Bay Polygon
+        L.polygon([
+            [14.532, 121.085], [14.525, 121.145], [14.460, 121.195], [14.340, 121.235],
+            [14.475, 121.285], [14.505, 121.355], [14.435, 121.430], [14.345, 121.455],
+            [14.245, 121.390], [14.185, 121.235], [14.215, 121.145], [14.385, 121.065]
+        ], { color: '#00f0ff', weight: 1.5, fillColor: '#0284c7', fillOpacity: 0.38 }).addTo(groups2D.basins);
+
+        // Active Fault Lines (Valley Fault System & Philippine Fault Zone Infanta Segment)
+        const vfsCoords = [[14.72, 121.12], [14.56, 121.08], [14.41, 121.04], [14.24, 121.02]];
+        const pfzCoords = [[14.78, 121.52], [14.60, 121.57], [14.45, 121.615], [14.28, 121.66]];
+        L.polyline(vfsCoords, { color: '#ef4444', weight: 2.2, dashArray: '6 4' }).bindPopup('West Valley Fault System (Seismic Zone)').addTo(groups2D.faults);
+        L.polyline(pfzCoords, { color: '#ef4444', weight: 2.5, dashArray: '6 4' }).bindPopup('Philippine Fault Zone — Infanta Segment').addTo(groups2D.faults);
+
+        // Trans-Basin Tunnel Alignment & Animated Flow Vector
+        const tunnelCoords2D = sectorsData.slice(0, 5).map(s => s.coords);
+        L.polyline(tunnelCoords2D, { color: '#00f0ff', weight: 6, opacity: 0.35 }).addTo(groups2D.tunnel);
+        const flowPolyline2D = L.polyline(tunnelCoords2D, { color: '#ffffff', weight: 2.5, className: 'flow-line-east' }).addTo(groups2D.tunnel);
+
+        function update2DFlowVisuals() {
+            const el = flowPolyline2D.getElement();
+            if (!el) return;
+            if (simState.dischargeQ > 0) el.classList.remove('flow-line-paused');
+            else el.classList.add('flow-line-paused');
+        }
+
+        // Populate Sector Markers & Right HUD Pills
+        const pillsBox = document.getElementById('sector-pills');
+        sectorsData.forEach(sec => {
+            const icon = L.divIcon({
+                className: 'relative flex items-center justify-center',
+                html: `<div class="beacon-ring" style="background:rgba(0,240,255,0.25);border:1px solid #00f0ff"></div><div style="width:10px;height:10px;border-radius:99px;background:#00f0ff;border:2px solid #060b14"></div>`,
+                iconSize: [26, 26],
+                iconAnchor: [13, 13]
+            });
+            L.marker(sec.coords, { icon })
+                .bindPopup(`<div class="text-xs"><strong class="text-cyan-300">${sec.title}</strong><br><span class="text-slate-300">${sec.desc}</span></div>`)
+                .on('click', () => selectSector(sec))
+                .addTo(groups2D.tunnel);
+
+            const pill = document.createElement('button');
+            pill.className = 'px-2 py-0.5 rounded bg-slate-900 hover:bg-cyan-500/20 border border-slate-700 hover:border-cyan-400 text-[10px] font-mono text-slate-300 hover:text-cyan-300 transition';
+            pill.textContent = sec.id.toUpperCase();
+            pill.onclick = () => {
+                selectSector(sec);
+                map2D.flyTo(sec.coords, 11);
+            };
+            pillsBox.appendChild(pill);
+        });
+
+        function selectSector(sec) {
+            document.getElementById('insp-tag').textContent = sec.tag;
+            document.getElementById('insp-elev').textContent = sec.elev;
+            document.getElementById('insp-title').textContent = sec.title;
+            document.getElementById('insp-desc').textContent = sec.desc;
+            document.getElementById('insp-coords').textContent = `${sec.coords[0].toFixed(3)}°N, ${sec.coords[1].toFixed(3)}°E`;
+            document.getElementById('insp-geo').textContent = sec.geo;
+        }
+
+        function toggle2DGroup(name, visible) {
+            if (visible) map2D.addLayer(groups2D[name]);
+            else map2D.removeLayer(groups2D[name]);
+        }
+
+        // 2D Distance Measurement Tool
+        let measureActive = false;
+        let measurePoints = [];
+        let measureLayer = L.layerGroup().addTo(map2D);
+
+        function toggleMeasureTool() {
+            measureActive = !measureActive;
+            measurePoints = [];
+            measureLayer.clearLayers();
+            const btn = document.getElementById('btn-measure');
+            const lbl = document.getElementById('measure-label');
+            if (measureActive) {
+                btn.className = 'px-2 py-1 rounded-lg text-[11px] font-mono bg-amber-500/25 text-amber-300 border border-amber-400/50 flex items-center gap-1';
+                lbl.textContent = 'Click 2 Pts';
+            } else {
+                btn.className = 'px-2 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-cyan-300 flex items-center gap-1';
+                lbl.textContent = 'Measure';
+            }
+        }
+
+        map2D.on('click', (e) => {
+            if (!measureActive) return;
+            measurePoints.push(e.latlng);
+            L.circleMarker(e.latlng, { radius: 5, color: '#f59e0b', fillOpacity: 1 }).addTo(measureLayer);
+            if (measurePoints.length === 2) {
+                L.polyline(measurePoints, { color: '#f59e0b', weight: 2.5, dashArray: '5 5' }).addTo(measureLayer);
+                const distKm = (map2D.distance(measurePoints[0], measurePoints[1]) / 1000).toFixed(2);
+                document.getElementById('measure-label').textContent = `${distKm} km`;
+                showToast(`Measured Geodesic Distance: ${distKm} km`);
+                measurePoints = [];
+            }
+        });
+
+        // =========================================================================
+        // 5. DUAL-ENGINE VIEW MODE SWITCHER (3D / SPLIT / 2D)
+        // =========================================================================
+        function switchViewMode(mode) {
+            simState.viewMode = mode;
+            const v3d = document.getElementById('viewport-3d');
+            const v2d = document.getElementById('viewport-2d');
+
+            ['3d', 'split', '2d'].forEach(m => {
+                const btn = document.getElementById(`mode-${m}`);
+                if (!btn) return;
+                if (m === mode) {
+                    btn.className = `${m === 'split' ? 'hidden md:flex' : 'flex'} px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-cyan-500/25 text-cyan-300 border border-cyan-400/40 transition items-center gap-1`;
+                } else {
+                    btn.className = `${m === 'split' ? 'hidden md:flex' : 'flex'} px-2.5 py-1 rounded-md text-xs font-mono font-semibold text-slate-400 hover:text-white transition items-center gap-1`;
+                }
+            });
+
+            if (mode === '3d') {
+                v3d.classList.remove('hidden', 'w-1/2');
+                v3d.classList.add('w-full');
+                v2d.classList.add('hidden');
+            } else if (mode === '2d') {
+                v3d.classList.add('hidden');
+                v2d.classList.remove('hidden', 'w-1/2');
+                v2d.classList.add('w-full');
+            } else if (mode === 'split') {
+                v3d.classList.remove('hidden', 'w-full');
+                v3d.classList.add('w-1/2');
+                v2d.classList.remove('hidden', 'w-full');
+                v2d.classList.add('w-1/2');
+            }
+
+            setTimeout(() => {
+                handleResize();
+                map2D.invalidateSize();
+            }, 50);
+        }
+
+        // =========================================================================
+        // 6. 24-HOUR TYPHOON ONDOY/HABAGAT HYDROGRAPH SIMULATOR
+        // =========================================================================
+        const hydroCanvas = document.getElementById('hydrograph-canvas');
+        const hCtx = hydroCanvas.getContext('2d');
+        let simPlaying = false;
+        let simTimer = null;
+
+        // 24-hour Typhoon Hydrograph Curve (0 to 24 hrs)
+        const hydroSeries = Array.from({ length: 49 }, (_, i) => {
+            const hr = i * 0.5;
+            // Double-peaked Habagat/Ondoy storm inflow hydrograph (peak ~5,400 m³/s at T+10h)
+            const inflow = 850 + 4550 * Math.exp(-Math.pow((hr - 10) / 4.2, 2)) + 1200 * Math.exp(-Math.pow((hr - 17) / 3.0, 2));
+            return { hr, inflow };
+        });
+
+        function computeHydrographSeries() {
+            let stage = 11.4; // Initial pre-storm lake level (m ASL)
+            const dt = 1800; // 0.5 hr in seconds
+            const area = 9.11e8; // m²
+            const g = 9.81;
+            const D = simState.diameter;
+            const A = Math.PI * Math.pow(D / 2, 2);
+            const R_h = D / 4;
+            const f = (8 * g * Math.pow(simState.roughness, 2)) / Math.pow(R_h, 1 / 3);
+            const res = (f * simState.tunnelLength / D) + 2.4;
+
+            return hydroSeries.map(pt => {
+                const head = Math.max(0, stage - simState.oceanTide);
+                let pacificQ = 0;
+                if (simState.mode !== 'lock' && stage > 11.6 && head > 0.2) {
+                    const V = Math.sqrt((2 * g * head) / res) * (simState.mode === 'hydro' ? 0.72 : 1.0);
+                    pacificQ = V * A * simState.bores;
+                }
+                const pasigQ = Math.max(80, (stage - 9.8) * 140);
+                const netQ = pt.inflow - (pacificQ + pasigQ);
+                stage = Math.max(10.2, Math.min(15.0, stage + (netQ * dt) / area));
+                return { hr: pt.hr, inflow: pt.inflow, pacificQ, stage };
+            });
+        }
+
+        function drawHydrographChart(activeHr = 6) {
+            const rect = hydroCanvas.parentElement.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            hydroCanvas.width = rect.width * dpr;
+            hydroCanvas.height = rect.height * dpr;
+            hCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const w = rect.width;
+            const h = rect.height;
+            hCtx.clearRect(0, 0, w, h);
+
+            const data = computeHydrographSeries();
+            const padL = 28, padR = 28, padT = 10, padB = 16;
+            const pw = w - padL - padR;
+            const ph = h - padT - padB;
+
+            const xAt = hr => padL + (hr / 24) * pw;
+            const yFlow = q => padT + ph - (q / 6500) * ph;
+            const yStage = s => padT + ph - ((s - 10.5) / 4.5) * ph;
+
+            // Grid
+            hCtx.strokeStyle = 'rgba(51, 65, 85, 0.4)';
+            hCtx.lineWidth = 1;
+            [0, 3000, 6000].forEach(q => {
+                const y = yFlow(q);
+                hCtx.beginPath(); hCtx.moveTo(padL, y); hCtx.lineTo(w - padR, y); hCtx.stroke();
+            });
+
+            // Inflow Curve (Amber)
+            hCtx.beginPath();
+            data.forEach((d, i) => i === 0 ? hCtx.moveTo(xAt(d.hr), yFlow(d.inflow)) : hCtx.lineTo(xAt(d.hr), yFlow(d.inflow)));
+            hCtx.strokeStyle = '#f59e0b';
+            hCtx.lineWidth = 1.8;
+            hCtx.stroke();
+
+            // Pacific Spillway Q Curve (Cyan)
+            hCtx.beginPath();
+            data.forEach((d, i) => i === 0 ? hCtx.moveTo(xAt(d.hr), yFlow(d.pacificQ)) : hCtx.lineTo(xAt(d.hr), yFlow(d.pacificQ)));
+            hCtx.strokeStyle = '#00f0ff';
+            hCtx.lineWidth = 1.8;
+            hCtx.stroke();
+
+            // Lake Stage Curve (Emerald)
+            hCtx.beginPath();
+            data.forEach((d, i) => i === 0 ? hCtx.moveTo(xAt(d.hr), yStage(d.stage)) : hCtx.lineTo(xAt(d.hr), yStage(d.stage)));
+            hCtx.strokeStyle = '#10b981';
+            hCtx.lineWidth = 2;
+            hCtx.stroke();
+
+            // Current Scrubber Line
+            const sx = xAt(activeHr);
+            hCtx.strokeStyle = '#ffffff';
+            hCtx.setLineDash([3, 3]);
+            hCtx.beginPath(); hCtx.moveTo(sx, padT); hCtx.lineTo(sx, h - padB); hCtx.stroke();
+            hCtx.setLineDash([]);
+
+            // Axis labels
+            hCtx.fillStyle = '#64748b';
+            hCtx.font = '8px "JetBrains Mono", monospace';
+            hCtx.fillText('6k', 4, padT + 6);
+            hCtx.fillText('0h', padL, h - 4);
+            hCtx.fillText('12h', xAt(12) - 8, h - 4);
+            hCtx.fillText('24h', w - padR - 12, h - 4);
+            hCtx.fillStyle = '#10b981';
+            hCtx.fillText('15m', w - 24, padT + 6);
+        }
+
+        function scrubHydrograph(hrVal) {
+            const hr = parseFloat(hrVal);
+            const data = computeHydrographSeries();
+            const sample = data.reduce((prev, curr) => Math.abs(curr.hr - hr) < Math.abs(prev.hr - hr) ? curr : prev);
+
+            document.getElementById('sim-hour-lbl').textContent = `T+${hr.toFixed(1).padStart(4, '0')} hr`;
+            document.getElementById('inp-inflow').value = Math.round(sample.inflow);
+            document.getElementById('inp-lake').value = sample.stage.toFixed(1);
+            recomputeHydraulics();
+            drawHydrographChart(hr);
+        }
+
+        function toggleHydrographSim() {
+            simPlaying = !simPlaying;
+            const txt = document.getElementById('sim-play-text');
+            if (simPlaying) {
+                txt.textContent = 'Pause';
+                simTimer = setInterval(() => {
+                    const scrubber = document.getElementById('sim-scrubber');
+                    let next = parseFloat(scrubber.value) + 0.5;
+                    if (next > 24) next = 0;
+                    scrubber.value = next;
+                    scrubHydrograph(next);
+                }, 400);
+            } else {
+                txt.textContent = 'Run 24h';
+                clearInterval(simTimer);
+            }
+        }
+
+        // =========================================================================
+        // 7. LONGITUDINAL GEOLOGICAL & HYDRAULIC GRADE LINE (HGL) PROFILE
+        // =========================================================================
+        const hglCanvas = document.getElementById('hgl-canvas');
+        const gCtx = hglCanvas.getContext('2d');
+
+        const hglTransect = [
+            { km: 0,  dem: -3,   tun: null, rock: 'Laguna West Bay Lacustrine Clay' },
+            { km: 14, dem: -2,   tun: 11.5, rock: 'East Bay Alluvial Portal' },
+            { km: 19, dem: 185,  tun: 8.5,  rock: 'Valley Fault Zone (Seismic Joint)' },
+            { km: 26, dem: 690,  tun: 4.5,  rock: 'Sierra Madre Andesite-Basalt' },
+            { km: 33, dem: 1120, tun: 1.5,  rock: 'Cretaceous Ophiolite Divide' },
+            { km: 41, dem: 640,  tun: -1.5, rock: 'Kaliwa Metasedimentary Strata' },
+            { km: 46, dem: 165,  tun: -3.2, rock: 'Philippine Fault Zone (Infanta)' },
+            { km: 51, dem: 12,   tun: -4.5, rock: 'Agos-Infanta Coastal Plain' },
+            { km: 54, dem: 0,    tun: -5.5, rock: 'Lamon Bay Submarine Diffuser' },
+            { km: 62, dem: -55,  tun: null, rock: 'Philippine Sea Shelf' }
+        ];
+
+        function drawHGLProfile() {
+            const rect = hglCanvas.parentElement.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            hglCanvas.width = rect.width * dpr;
+            hglCanvas.height = rect.height * dpr;
+            gCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const w = rect.width;
+            const h = rect.height;
+            gCtx.clearRect(0, 0, w, h);
+
+            const padL = 42, padR = 22, padT = 14, padB = 20;
+            const pw = w - padL - padR;
+            const ph = h - padT - padB;
+
+            const xKm = km => padL + (km / 62) * pw;
+            const yEl = el => padT + ph - ((el - (-100)) / 1300) * ph;
+
+            // Grid
+            gCtx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+            gCtx.lineWidth = 1;
+            gCtx.font = '9px "JetBrains Mono", monospace';
+            gCtx.fillStyle = '#64748b';
+            [0, 500, 1000].forEach(el => {
+                const y = yEl(el);
+                gCtx.beginPath(); gCtx.moveTo(padL, y); gCtx.lineTo(w - padR, y); gCtx.stroke();
+                gCtx.fillText(`${el}m`, 6, y + 3);
+            });
+
+            // Fault Zone Vertical Bands (Valley Fault at 19km, Philippine Fault at 46km)
+            [19, 46].forEach(fKm => {
+                gCtx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+                gCtx.fillRect(xKm(fKm - 1.2), padT, xKm(2.4) - xKm(0), ph);
+                gCtx.strokeStyle = 'rgba(239, 68, 68, 0.65)';
+                gCtx.setLineDash([3, 3]);
+                gCtx.beginPath(); gCtx.moveTo(xKm(fKm), padT); gCtx.lineTo(xKm(fKm), h - padB); gCtx.stroke();
+                gCtx.setLineDash([]);
+            });
+
+            // Laguna Lake & Pacific Ocean Water Columns
+            const lakeY = yEl(simState.lakeStage * 12); // Exaggerated datum for clear visual comparison
+            const seaY = yEl(simState.oceanTide * 12);
+            gCtx.fillStyle = 'rgba(0, 240, 255, 0.28)';
+            gCtx.fillRect(xKm(0), lakeY, xKm(14.5) - xKm(0), yEl(-5) - lakeY);
+            gCtx.fillRect(xKm(53.5), seaY, xKm(62) - xKm(53.5), yEl(-60) - seaY);
+
+            // Sierra Madre DEM Terrain Fill
+            const grad = gCtx.createLinearGradient(0, yEl(1120), 0, yEl(-60));
+            grad.addColorStop(0, 'rgba(245, 158, 11, 0.5)');
+            grad.addColorStop(0.55, 'rgba(16, 185, 129, 0.25)');
+            grad.addColorStop(1, 'rgba(6, 11, 20, 0.95)');
+
+            gCtx.beginPath();
+            gCtx.moveTo(xKm(0), h - padB);
+            hglTransect.forEach(pt => gCtx.lineTo(xKm(pt.km), yEl(pt.dem)));
+            gCtx.lineTo(xKm(62), h - padB);
+            gCtx.closePath();
+            gCtx.fillStyle = grad;
+            gCtx.fill();
+
+            gCtx.beginPath();
+            hglTransect.forEach((pt, i) => i === 0 ? gCtx.moveTo(xKm(pt.km), yEl(pt.dem)) : gCtx.lineTo(xKm(pt.km), yEl(pt.dem)));
+            gCtx.strokeStyle = '#fbbf24';
+            gCtx.lineWidth = 1.8;
+            gCtx.stroke();
+
+            // TBM Tunnel Alignment
+            const tunPts = hglTransect.filter(p => p.tun !== null);
+            gCtx.beginPath();
+            tunPts.forEach((pt, i) => {
+                const ty = yEl(pt.tun - 35);
+                i === 0 ? gCtx.moveTo(xKm(pt.km), ty) : gCtx.lineTo(xKm(pt.km), ty);
+            });
+            gCtx.strokeStyle = '#00f0ff';
+            gCtx.lineWidth = 3;
+            gCtx.stroke();
+
+            // Hydraulic Grade Line (HGL Slope from Intake Head to Outfall Surge Head)
+            if (simState.dischargeQ > 0) {
+                gCtx.beginPath();
+                gCtx.moveTo(xKm(14), lakeY);
+                gCtx.lineTo(xKm(54), seaY);
+                gCtx.strokeStyle = '#10b981';
+                gCtx.lineWidth = 2;
+                gCtx.setLineDash([5, 4]);
+                gCtx.stroke();
+                gCtx.setLineDash([]);
+            }
+
+            // Bottom X-Axis Labels
+            gCtx.fillStyle = '#94a3b8';
+            gCtx.textAlign = 'center';
+            [
+                { km: 7, t: 'LAGUNA LAKE' },
+                { km: 19, t: 'VFS FAULT' },
+                { km: 33, t: 'SIERRA MADRE (1,120m)' },
+                { km: 46, t: 'PFZ INFANTA' },
+                { km: 58, t: 'LAMON BAY' }
+            ].forEach(l => gCtx.fillText(l.t, xKm(l.km), h - 5));
+            gCtx.textAlign = 'left';
+        }
+
+        // Cross-section Hover Scrubbing
+        hglCanvas.addEventListener('mousemove', (e) => {
+            const rect = hglCanvas.getBoundingClientRect();
+            const padL = 42, padR = 22;
+            const pw = rect.width - padL - padR;
+            const km = Math.max(0, Math.min(62, ((e.clientX - rect.left - padL) / pw) * 62));
+
+            let dem = 0, rock = 'Alluvium';
+            for (let i = 0; i < hglTransect.length - 1; i++) {
+                const p1 = hglTransect[i], p2 = hglTransect[i + 1];
+                if (km >= p1.km && km <= p2.km) {
+                    const t = (km - p1.km) / (p2.km - p1.km);
+                    dem = Math.round(p1.dem + t * (p2.dem - p1.dem));
+                    rock = t < 0.5 ? p1.rock : p2.rock;
+                    break;
+                }
+            }
+            const frac = Math.max(0, Math.min(1, (km - 14) / 40));
+            const hglVal = simState.lakeStage - frac * (simState.lakeStage - simState.oceanTide);
+
+            const tt = document.getElementById('hgl-tooltip');
+            tt.classList.remove('hidden');
+            document.getElementById('tt-km').textContent = `${km.toFixed(1)} km`;
+            document.getElementById('tt-dem').textContent = `${dem} m`;
+            document.getElementById('tt-hgl').textContent = `${hglVal.toFixed(2)} m ASL`;
+            document.getElementById('tt-rock').textContent = rock;
+        });
+
+        hglCanvas.addEventListener('mouseleave', () => document.getElementById('hgl-tooltip').classList.add('hidden'));
+
+        // =========================================================================
+        // 8. EXPORT TELEMETRY REPORT & UTILITIES
+        // =========================================================================
+        function exportTelemetryReport() {
+            const report = {
+                timestamp_utc: new Date().toISOString(),
+                project: 'Laguna de Bay – Pacific Ocean Trans-Basin Water Interconnection',
+                operating_mode: simState.mode.toUpperCase(),
+                conduit_specs: {
+                    length_km: 34.8,
+                    bore_diameter_m: simState.diameter,
+                    parallel_bores: simState.bores,
+                    mannings_n: simState.roughness
+                },
+                boundary_conditions: {
+                    laguna_lake_stage_m_asl: simState.lakeStage,
+                    lamon_bay_tide_m_msl: simState.oceanTide,
+                    basin_monsoon_inflow_m3s: simState.inflow
+                },
+                hydrodynamic_outputs: {
+                    spillway_discharge_m3s: Math.round(simState.dischargeQ),
+                    flow_velocity_ms: Number(simState.velocityV.toFixed(3)),
+                    total_head_loss_m: Number(simState.headLoss.toFixed(3)),
+                    hydropower_potential_mw: Number(simState.hydroPowerMW.toFixed(2)),
+                    lake_drawdown_rate_cm_hr: Number(simState.drawdownCmHr.toFixed(3)),
+                    reynolds_number: Math.round(simState.reynolds),
+                    froude_number: Number(simState.froude.toFixed(3))
+                }
+            };
+
+            const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Laguna-Pacific-HydroTelemetry-${Date.now()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Exported JSON Engineering Telemetry Report');
+        }
+
+        function showToast(msg) {
+            const box = document.getElementById('toast-box');
+            box.textContent = msg;
+            box.classList.remove('hidden');
+            setTimeout(() => box.classList.add('hidden'), 3000);
+        }
+
+        let mobileDrawersOpen = true;
+        function toggleMobileDrawers() {
+            mobileDrawersOpen = !mobileDrawersOpen;
+            const left = document.getElementById('left-drawer');
+            if (mobileDrawersOpen) left.classList.remove('-translate-x-[120%]');
+            else left.classList.add('-translate-x-[120%]');
+        }
+
+        function handleResize() {
+            const v3d = document.getElementById('viewport-3d');
+            if (!v3d.classList.contains('hidden')) {
+                camera.aspect = v3d.clientWidth / v3d.clientHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(v3d.clientWidth, v3d.clientHeight);
+            }
+            drawHGLProfile();
+            drawHydrographChart(parseFloat(document.getElementById('sim-scrubber').value));
+        }
+
+        window.addEventListener('resize', handleResize);
+        window.onload = () => {
+            recomputeHydraulics();
+            drawHydrographChart(6);
+            animate3D();
+        };
+    </script>
+</body>
+</html>
+```
