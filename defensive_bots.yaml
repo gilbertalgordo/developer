@@ -1,0 +1,675 @@
+
+"""
+SentinelShield AI
+Defensive middleware security monitor
+Python 3.11+
+"""
+
+import asyncio
+import logging
+import os
+import time
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("sentinelshield")
+
+WINDOW_SECONDS = 60
+MAX_REQUESTS = 120
+BLOCK_SECONDS = 300
+
+request_history = defaultdict(deque)
+blocked_clients = {}
+security_events = deque(maxlen=10000)
+
+
+def record_event(event_type, client, details):
+    event = {
+        "timestamp": time.time(),
+        "type": event_type,
+        "client": client,
+        "details": details
+    }
+    security_events.append(event)
+    logger.warning("SECURITY EVENT: %s", event)
+
+
+class SentinelMonitor(BaseHTTPMiddleware):
+
+    async def dispatch(self, request: Request, call_next):
+
+        # Trust proxy headers only when configured by a trusted proxy.
+        client = (
+            request.client.host
+            if request.client else "unknown"
+        )
+
+        now = time.time()
+
+        # Check temporary isolation.
+        if blocked_clients.get(client, 0) > now:
+            return JSONResponse(
+                status_code=429,
+                content={"error": "Temporarily restricted"}
+            )
+
+        history = request_history[client]
+
+        while history and now - history[0] > WINDOW_SECONDS:
+            history.popleft()
+
+        history.append(now)
+
+        # Detect excessive request frequency.
+        if len(history) > MAX_REQUESTS:
+            blocked_clients[client] = now + BLOCK_SECONDS
+
+            record_event(
+                "RATE_LIMIT_VIOLATION",
+                client,
+                "Temporary client isolation"
+            )
+
+            return JSONResponse(
+                status_code=429,
+                content={"error": "Rate limit exceeded"}
+            )
+
+        try:
+            response = await call_next(request)
+            return response
+
+        except Exception:
+            record_event(
+                "APPLICATION_EXCEPTION",
+                client,
+                "Middleware processing exception"
+            )
+            raise
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info("SentinelShield monitoring started")
+    yield
+    logger.info("SentinelShield monitoring stopped")
+
+
+app = FastAPI(
+    title="SentinelShield AI",
+    lifespan=lifespan
+)
+
+app.add_middleware(SentinelMonitor)
+
+
+@app.get("/health")
+async def health():
+    return {
+        "system": "SentinelShield",
+        "monitoring": "active"
+    }
+
+
+@app.get("/security/status")
+async def security_status():
+    return {
+        "monitoring": "active",
+        "isolated_clients": len(blocked_clients),
+        "events_recorded": len(security_events)
+    }
+
+
+
+
+from decimal import Decimal
+import hashlib
+import hmac
+import os
+
+FINANCE_SECRET = os.environ["FINANCE_INTEGRITY_SECRET"]
+
+
+def verify_transaction_signature(
+    transaction_id: str,
+    amount: Decimal,
+    signature: str
+) -> bool:
+
+    if not amount.is_finite() or amount <= 0:
+        return False
+
+    payload = (
+        f"{transaction_id}:{amount:.2f}"
+    ).encode()
+
+    expected = hmac.new(
+        FINANCE_SECRET.encode(),
+        payload,
+        hashlib.sha256
+    ).hexdigest()
+
+    return hmac.compare_digest(
+        expected,
+        signature
+    )
+
+
+def transaction_risk_check(transaction):
+
+    alerts = []
+
+    if not transaction.get("transaction_id"):
+        alerts.append("Missing transaction identifier")
+
+    if not transaction.get("authenticated"):
+        alerts.append("Authentication required")
+
+    if transaction.get("duplicate"):
+        alerts.append("Duplicate transaction")
+
+    if transaction.get("integrity_verified") is not True:
+        alerts.append("Integrity verification required")
+
+    return {
+        "approved_for_processing": len(alerts) == 0,
+        "alerts": alerts,
+        "requires_review": len(alerts) > 0
+    }
+
+
+
+             INTERNET / API TRAFFIC
+                      |
+                      v
+              WEB APPLICATION
+                  FIREWALL
+                      |
+                      v
+              SENTINEL MONITOR
+                      |
+             +--------+--------+
+             |                 |
+             v                 v
+       THREAT ENGINE      IDENTITY ENGINE
+             |                 |
+             +--------+--------+
+                      |
+                      v
+              RISK ASSESSMENT
+                      |
+          +-----------+-----------+
+          |           |           |
+          v           v           v
+       NORMAL      SUSPICIOUS   CRITICAL
+          |           |           |
+          v           v           v
+       ALLOW       RATE LIMIT   ISOLATE
+                      |           |
+                      +-----+-----+
+                            |
+                            v
+                    HUMAN APPROVAL
+                            |
+                            v
+                   DEFENSIVE RESPONSE
+                            |
+                            v
+                    AUDIT & RECOVERY
+
+
+                  INTERNET
+                     |
+             Google Cloud Armor
+                     |
+              HTTPS Load Balancer
+                     |
+             API Gateway / Node.js
+                     |
+              Python FastAPI
+              Middleware Layer
+                     |
+          +----------+-----------+
+          |          |           |
+          v          v           v
+       Identity   Transaction   API Threat
+       Guardian   Guardian      Detection
+          |          |           |
+          +----------+-----------+
+                     |
+             Security Event Bus
+                  Pub/Sub
+                     |
+             Detection Engine
+                     |
+           Threat Risk Assessment
+                     |
+             Human Approval
+                     |
+             Response Controller
+                     |
+         Authorized Security Actions
+                     |
+            Immutable Audit Trail
+
+      Cloud KMS HSM / Secret Manager
+      Cloud Logging / Monitoring
+      Cloud SQL / BigQuery
+
+
+                 INTERNET TRAFFIC
+                        |
+                        v
+                GOOGLE CLOUD ARMOR
+                        |
+                        v
+                 API GATEWAY
+                        |
+                 NODE.JS GATEWAY
+                        |
+                        v
+              SENTINELSHIELD CORE
+                        |
+        +---------------+----------------+
+        |               |                |
+        v               v                v
+   AI DETECTOR     IDENTITY BOT     FINANCE BOT
+        |               |                |
+        +---------------+----------------+
+                        |
+                        v
+                 RISK CORRELATION
+                        |
+              +---------+---------+
+              |                   |
+              v                   v
+        LOW / NORMAL         HIGH / CRITICAL
+              |                   |
+              v                   v
+          CONTINUE         DEFENSIVE REVIEW
+                                  |
+                                  v
+                           HUMAN APPROVAL
+                                  |
+                                  v
+                         AUTHORIZED ACTION
+                                  |
+                                  v
+                          IMMUTABLE AUDIT
+
+
+
+"""
+SentinelShield AI X
+Defensive threat intelligence engine
+Python 3.12+
+
+Scope: explicitly authorized infrastructure.
+No external counterattacks or unauthorized access.
+"""
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import time
+import uuid
+
+from collections import defaultdict, deque
+from dataclasses import dataclass, asdict
+from enum import Enum
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("sentinelshield")
+
+app = FastAPI(title="SentinelShield AI X")
+
+# Production: replace with durable database storage,
+# Pub/Sub and a transactional approval repository.
+
+events = deque(maxlen=100_000)
+incidents = {}
+approvals = {}
+event_windows = defaultdict(deque)
+
+MAX_EVENTS_PER_MINUTE = 120
+EVENT_WINDOW = 60
+
+
+class Severity(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
+class SecurityEvent(BaseModel):
+    source: str
+    event_type: str
+    asset_id: str
+    principal_id: str = "unknown"
+    failed_auth: int = Field(default=0, ge=0)
+    request_count: int = Field(default=1, ge=0)
+    integrity_failure: bool = False
+    unusual_transaction: bool = False
+
+
+@dataclass
+class Incident:
+    incident_id: str
+    asset_id: str
+    severity: str
+    risk_score: int
+    reasons: list
+    created_at: float
+    status: str = "OPEN"
+
+
+def calculate_risk(event: SecurityEvent):
+    score = 0
+    reasons = []
+
+    if event.failed_auth >= 5:
+        score += 25
+        reasons.append("Repeated authentication failures")
+
+    if event.request_count > MAX_EVENTS_PER_MINUTE:
+        score += 30
+        reasons.append("Excessive API request activity")
+
+    if event.integrity_failure:
+        score += 45
+        reasons.append("Integrity verification failure")
+
+    if event.unusual_transaction:
+        score += 35
+        reasons.append("Unusual financial transaction")
+
+    score = min(score, 100)
+
+    if score >= 75:
+        severity = Severity.CRITICAL
+    elif score >= 50:
+        severity = Severity.HIGH
+    elif score >= 25:
+        severity = Severity.MEDIUM
+    else:
+        severity = Severity.LOW
+
+    return score, severity, reasons
+
+
+def append_audit(record: dict):
+    """
+    Demonstration hash-linked audit log.
+    Production must use durable, access-controlled,
+    retention-locked storage and independent verification.
+    """
+    previous = events[-1]["hash"] if events else "GENESIS"
+
+    payload = {
+        **record,
+        "previous_hash": previous
+    }
+
+    canonical = json.dumps(
+        payload,
+        sort_keys=True
+    ).encode()
+
+    payload["hash"] = hashlib.sha256(
+        canonical
+    ).hexdigest()
+
+    events.append(payload)
+
+
+@app.post("/v1/security/events")
+async def ingest_event(event: SecurityEvent):
+
+    score, severity, reasons = calculate_risk(event)
+
+    append_audit({
+        "event_id": str(uuid.uuid4()),
+        "asset_id": event.asset_id,
+        "event_type": event.event_type,
+        "risk_score": score,
+        "severity": severity.value,
+        "timestamp": time.time()
+    })
+
+    result = {
+        "risk_score": score,
+        "severity": severity.value,
+        "reasons": reasons
+    }
+
+    if severity in (Severity.HIGH, Severity.CRITICAL):
+
+        incident_id = str(uuid.uuid4())
+
+        incident = Incident(
+            incident_id=incident_id,
+            asset_id=event.asset_id,
+            severity=severity.value,
+            risk_score=score,
+            reasons=reasons,
+            created_at=time.time()
+        )
+
+        incidents[incident_id] = incident
+
+        append_audit({
+            "action": "INCIDENT_CREATED",
+            "incident_id": incident_id,
+            "asset_id": event.asset_id,
+            "timestamp": time.time()
+        })
+
+        result["incident_id"] = incident_id
+        result["response"] = "HUMAN_REVIEW_REQUIRED"
+
+    return result
+
+
+@app.get("/v1/security/incidents")
+async def list_incidents():
+
+    return [
+        asdict(item)
+        for item in incidents.values()
+    ]
+
+
+@app.post("/v1/security/incidents/{incident_id}/request-approval")
+async def request_approval(incident_id: str):
+
+    incident = incidents.get(incident_id)
+
+    if incident is None:
+        raise HTTPException(404, "Incident not found")
+
+    approval_id = str(uuid.uuid4())
+
+    approvals[approval_id] = {
+        "incident_id": incident_id,
+        "status": "PENDING",
+        "created_at": time.time()
+    }
+
+    append_audit({
+        "action": "APPROVAL_REQUESTED",
+        "approval_id": approval_id,
+        "incident_id": incident_id,
+        "timestamp": time.time()
+    })
+
+    return {
+        "approval_id": approval_id,
+        "status": "PENDING",
+        "message": "Authorized human review required"
+    }
+
+
+@app.post("/v1/security/approvals/{approval_id}/approve")
+async def approve_response(approval_id: str):
+
+    # Production: enforce OIDC authentication,
+    # MFA, reviewer roles and independent approval.
+    if not os.getenv("APPROVALS_ENABLED") == "true":
+        raise HTTPException(
+            403,
+            "Approval service is not configured"
+        )
+
+    approval = approvals.get(approval_id)
+
+    if approval is None:
+        raise HTTPException(404, "Approval not found")
+
+    if approval["status"] != "PENDING":
+        raise HTTPException(409, "Already reviewed")
+
+    approval["status"] = "APPROVED"
+    approval["reviewed_at"] = time.time()
+
+    append_audit({
+        "action": "APPROVAL_GRANTED",
+        "approval_id": approval_id,
+        "timestamp": time.time()
+    })
+
+    # This endpoint records approval only.
+    # A separately authenticated, asset-scoped
+    # response controller must execute the action.
+
+    return {
+        "status": "APPROVED",
+        "execution": "NOT_EXECUTED",
+        "message": "Approval recorded for authorized controller"
+    }
+
+
+@app.get("/health")
+async def health():
+
+    return {
+        "service": "SentinelShield AI X",
+        "status": "operational",
+        "monitoring": "enabled",
+        "incidents": len(incidents),
+        "audit_events": len(events)
+    }
+
+
+
+
+from decimal import Decimal
+from pydantic import BaseModel, Field
+from typing import Optional
+import hashlib
+import hmac
+import os
+
+
+class FinanceTransaction(BaseModel):
+    transaction_id: str
+    account_reference: str
+    amount: Decimal = Field(gt=0)
+    currency: str = "PHP"
+    authenticated: bool
+    idempotency_key: str
+    risk_flag: bool = False
+
+
+class FinanceGuardian:
+
+    def __init__(self):
+        self.seen_keys = set()
+
+    def inspect(self, tx: FinanceTransaction):
+
+        findings = []
+
+        if not tx.authenticated:
+            findings.append("Authentication missing")
+
+        if tx.risk_flag:
+            findings.append("Risk indicator detected")
+
+        if tx.idempotency_key in self.seen_keys:
+            findings.append("Duplicate transaction request")
+
+        if tx.currency not in {"PHP", "USD", "EUR"}:
+            findings.append("Unsupported currency")
+
+        requires_review = bool(findings)
+
+        if not requires_review:
+            self.seen_keys.add(tx.idempotency_key)
+
+        return {
+            "transaction_id": tx.transaction_id,
+            "integrity_check": "REVIEW" if requires_review else "PASS",
+            "requires_human_approval": requires_review,
+            "findings": findings,
+            "financial_execution": "NOT_AUTHORIZED"
+        }
+
+
+guardian = FinanceGuardian()
+
+
+
+
+import express from "express";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
+
+const app = express();
+
+app.disable("x-powered-by");
+app.use(helmet());
+app.use(express.json({ limit: "256kb" }));
+
+const limiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+app.use("/api", limiter);
+
+app.get("/health", (_req, res) => {
+  res.json({
+    service: "SentinelShield Gateway",
+    status: "operational"
+  });
+});
+
+app.use((err: Error, _req: express.Request,
+         res: express.Response,
+         _next: express.NextFunction) => {
+
+  console.error("Gateway error:", err.message);
+
+  res.status(500).json({
+    error: "Internal security gateway error"
+  });
+});
+
+const port = Number(process.env.PORT || 8080);
+
+app.listen(port, "0.0.0.0", () => {
+  console.log(`Gateway listening on ${port}`);
+});
