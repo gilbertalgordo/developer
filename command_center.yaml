@@ -1,0 +1,177 @@
+       GILBERT AI COMMAND CENTER
+                  |
+          Authentication
+                  |
+          Command Gateway
+                  |
+          Policy / Permission Engine
+                  |
+       Autonomous Agent Manager
+          /       |        \
+       Cloud    Security   Workflow
+       Agent     Agent      Agent
+          \       |        /
+             Task Queue
+                  |
+          Approved Actions
+                  |
+       Logs / Alerts / Dashboard
+
+
+pip install fastapi uvicorn pydantic
+
+
+
+import os
+import time
+import hmac
+import asyncio
+import logging
+
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("GilbertAI")
+
+OWNER = "Gilbert Algordo"
+DEVELOPER = "https://g.dev/gilbert_algordo"
+
+API_KEY = os.environ.get("GILBERT_AI_KEY")
+if not API_KEY:
+    raise RuntimeError("Set GILBERT_AI_KEY before starting.")
+
+agents = {
+    "orchestrator": "online",
+    "monitor": "online",
+    "security": "online",
+    "workflow": "online"
+}
+
+audit_log = []
+
+class Command(BaseModel):
+    instruction: str = Field(min_length=1, max_length=500)
+    agent: str = "orchestrator"
+
+async def heartbeat():
+    while True:
+        logger.info("Gilbert AI heartbeat: operational")
+        await asyncio.sleep(30)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    task = asyncio.create_task(heartbeat())
+    yield
+    task.cancel()
+
+app = FastAPI(
+    title="Gilbert AI Command Center",
+    version="1.0.0",
+    lifespan=lifespan
+)
+
+def authorize(key):
+    if not key or not hmac.compare_digest(key, API_KEY):
+        raise HTTPException(401, "Unauthorized")
+
+@app.get("/")
+async def home():
+    return {
+        "system": "Gilbert AI",
+        "owner": OWNER,
+        "developer": DEVELOPER,
+        "status": "operational"
+    }
+
+@app.get("/agents")
+async def get_agents(x_api_key: str = Header()):
+    authorize(x_api_key)
+    return {"agents": agents}
+
+@app.post("/command")
+async def execute_command(
+    command: Command,
+    x_api_key: str = Header()
+):
+    authorize(x_api_key)
+
+    if command.agent not in agents:
+        raise HTTPException(404, "Unknown agent")
+
+    instruction = command.instruction.strip()
+
+    # Only predefined, safe commands are executable.
+    if instruction.lower() == "system status":
+        result = "All Gilbert AI agents are operational."
+
+    elif instruction.lower() == "security status":
+        result = "Security monitoring is active."
+
+    elif instruction.lower() == "pause agents":
+        result = "Pause requested. Owner confirmation required."
+
+    else:
+        result = (
+            "Command received. "
+            "No external action was executed. "
+            "A permitted workflow must be configured."
+        )
+
+    audit_log.append({
+        "time": time.time(),
+        "agent": command.agent,
+        "instruction": instruction,
+        "result": result
+    })
+
+    logger.info("Command processed by %s", command.agent)
+
+    return {
+        "owner": OWNER,
+        "agent": command.agent,
+        "result": result,
+        "approval_required": instruction.lower() == "pause agents"
+    }
+
+@app.get("/audit")
+async def get_audit(x_api_key: str = Header()):
+    authorize(x_api_key)
+    return {"events": audit_log[-100:]}
+
+@app.get("/health")
+async def health():
+    return {"status": "healthy", "uptime_monitor": "active"}
+
+
+
+export GILBERT_AI_KEY="replace-with-a-long-secret"
+uvicorn main:app --host 0.0.0.0 --port 8000
+
+
+GILBERT AI:
+    SYSTEM STATUS
+    MONITOR AUTHORIZED NETWORK
+    REPORT SECURITY EVENTS
+    START APPROVED WORKFLOW
+    PAUSE AGENT
+    GENERATE DAILY REPORT
+    REQUIRE HUMAN APPROVAL
+
+
+
+flowchart TD
+    U[Gilbert AI Dashboard] --> G[Google Cloud HTTPS Gateway]
+    G --> P[Python FastAPI Core]
+    G --> N[Node.js Operations Service]
+    P --> A[Authentication and RBAC]
+    A --> C[Command Policy Engine]
+    C --> Q[Human Approval Queue]
+    Q --> R[Approved Task Executor]
+    R --> DB[(Cloud SQL PostgreSQL)]
+    N --> PS[Cloud Pub/Sub]
+    PS --> P
+    P --> LOG[Cloud Logging]
+    P --> MON[Cloud Monitoring]
+    N --> MON
