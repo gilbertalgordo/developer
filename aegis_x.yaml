@@ -1,0 +1,1893 @@
+
+from dataclasses import dataclass
+from enum import Enum
+import time
+
+
+class EnergyType(Enum):
+    KINETIC = "kinetic"
+    ELECTRICAL = "electrical"
+    THERMAL = "thermal"
+    SIMULATED = "simulated"
+
+
+@dataclass
+class EnergyEvent:
+    energy_joules: float
+    energy_type: EnergyType
+    temperature: float = 25.0
+
+
+class AegisEnergyBot:
+
+    def __init__(self):
+        self.capacity = 5000.0
+        self.stored_energy = 1000.0
+        self.max_temperature = 65.0
+        self.temperature = 25.0
+
+    def detect_attack(self, event):
+        print("[AI] Incoming energy detected")
+        print("Type:", event.energy_type.value)
+
+        if event.energy_joules <= 0:
+            return 0.0
+
+        return self.absorb_energy(event)
+
+    def absorb_energy(self, event):
+
+        if self.temperature >= self.max_temperature:
+            print("[SAFETY] Absorption disabled")
+            return 0.0
+
+        # Simulated harvesting efficiency
+        efficiency = {
+            EnergyType.KINETIC: 0.35,
+            EnergyType.ELECTRICAL: 0.70,
+            EnergyType.THERMAL: 0.15,
+            EnergyType.SIMULATED: 0.80
+        }
+
+        recovered = (
+            event.energy_joules *
+            efficiency[event.energy_type]
+        )
+
+        available = self.capacity - self.stored_energy
+
+        accepted = min(recovered, available)
+
+        self.stored_energy += accepted
+
+        # Simplified thermal model
+        self.temperature += accepted * 0.0005
+
+        print(f"[ENERGY] Recovered: {accepted:.2f} J")
+        print(
+            f"[STORAGE] {self.stored_energy:.2f} J"
+            f" / {self.capacity:.2f} J"
+        )
+
+        return accepted
+
+    def discharge(self, amount):
+
+        amount = min(amount, self.stored_energy)
+
+        self.stored_energy -= amount
+
+        print(f"[POWER] Released {amount:.2f} J")
+
+    def monitor(self):
+
+        print("\n--- AEGIS-X STATUS ---")
+        print("Storage:", self.stored_energy)
+        print("Temperature:", self.temperature)
+        print("System: ACTIVE")
+
+
+if __name__ == "__main__":
+
+    bot = AegisEnergyBot()
+
+    incoming = EnergyEvent(
+        energy_joules=1200,
+        energy_type=EnergyType.SIMULATED
+    )
+
+    bot.detect_attack(incoming)
+    bot.monitor()
+
+
+
+
+flowchart TD
+    A[Incoming Energy Event] --> B[Detection Sensors]
+    B --> C[AI Energy Classifier]
+    C --> D{Energy Safety Check}
+    D -->|Safe| E[Energy Harvesting Module]
+    D -->|Unsafe| F[Protective Dissipation]
+    E --> G[Power Conversion]
+    G --> H[Battery / Supercapacitor]
+    H --> I[Power Management AI]
+    I --> J[Robot Systems]
+    I --> K[Cooling System]
+    F --> K
+    K --> L[Continuous Monitoring]
+
+
+
+
+flowchart TB
+    subgraph BODY["AEGIS-X HUMANOID"]
+        S1[Impact Sensors]
+        S2[EMI Sensors]
+        S3[Thermal Sensors]
+        S4[Joint Position Sensors]
+    end
+
+    subgraph EDGE["ONBOARD COMPUTING"]
+        F[Sensor Fusion]
+        AI[Energy Classification AI]
+        SM[Safety Supervisor]
+        PM[Power Management]
+    end
+
+    subgraph ENERGY["ENERGY MANAGEMENT"]
+        K[Kinetic Recovery]
+        E[Electrical Protection]
+        T[Thermal Recovery]
+        B[Battery and Supercapacitor]
+    end
+
+    subgraph OUTPUT["ROBOT SERVICES"]
+        M[Mobility]
+        C[Cooling]
+        D[Diagnostics]
+    end
+
+    S1 --> F
+    S2 --> F
+    S3 --> F
+    S4 --> F
+    F --> AI
+    AI --> SM
+    SM --> K
+    SM --> E
+    SM --> T
+    K --> PM
+    E --> PM
+    T --> PM
+    PM --> B
+    B --> M
+    B --> C
+    B --> D
+
+
+
+aegis-x/
+├── backend/
+│   ├── main.py
+│   ├── energy_engine.py
+│   ├── safety.py
+│   ├── models.py
+│   └── requirements.txt
+├── frontend/
+│   └── src/
+│       ├── App.jsx
+│       └── api.js
+└── tests/
+    └── test_energy.py
+
+
+
+# backend/models.py
+
+from enum import Enum
+from pydantic import BaseModel, Field
+
+
+class EnergyType(str, Enum):
+    KINETIC = "kinetic"
+    ELECTRICAL = "electrical"
+    THERMAL = "thermal"
+
+
+class EnergyEvent(BaseModel):
+    energy_type: EnergyType
+    incoming_joules: float = Field(ge=0, le=100000)
+    temperature_c: float = Field(ge=-50, le=250)
+    confidence: float = Field(ge=0, le=1)
+
+
+class RobotStatus(BaseModel):
+    stored_energy_j: float
+    capacity_j: float
+    temperature_c: float
+    safety_locked: bool
+    recovered_energy_j: float
+    dissipated_energy_j: float
+    status: str
+
+
+
+
+# backend/energy_engine.py
+
+from models import EnergyType
+
+
+class EnergyEngine:
+
+    EFFICIENCY = {
+        EnergyType.KINETIC: 0.35,
+        EnergyType.ELECTRICAL: 0.50,
+        EnergyType.THERMAL: 0.08
+    }
+
+    def __init__(self):
+        self.capacity_j = 5000.0
+        self.stored_j = 1000.0
+        self.temperature_c = 25.0
+        self.recovered_j = 0.0
+        self.dissipated_j = 0.0
+
+    def process(self, event):
+
+        if event.confidence < 0.80:
+            return {
+                "accepted_j": 0.0,
+                "dissipated_j": event.incoming_joules,
+                "reason": "Unverified energy event"
+            }
+
+        if self.temperature_c >= 60:
+            return {
+                "accepted_j": 0.0,
+                "dissipated_j": event.incoming_joules,
+                "reason": "Thermal protection"
+            }
+
+        if event.energy_type == EnergyType.ELECTRICAL:
+            if event.temperature_c > 45:
+                return {
+                    "accepted_j": 0.0,
+                    "dissipated_j": event.incoming_joules,
+                    "reason": "Electrical input isolation"
+                }
+
+        efficiency = self.EFFICIENCY[event.energy_type]
+
+        potential = event.incoming_joules * efficiency
+        available = self.capacity_j - self.stored_j
+
+        accepted = min(potential, available)
+
+        dissipated = event.incoming_joules - accepted
+
+        self.stored_j += accepted
+        self.recovered_j += accepted
+        self.dissipated_j += dissipated
+
+        # Simplified thermal simulation
+        self.temperature_c += accepted * 0.0002
+
+        return {
+            "accepted_j": round(accepted, 2),
+            "dissipated_j": round(dissipated, 2),
+            "reason": "Energy processing complete"
+        }
+
+
+
+
+# backend/safety.py
+
+class SafetySupervisor:
+
+    MAX_TEMPERATURE = 60.0
+    MAX_STORAGE = 5000.0
+
+    def __init__(self):
+        self.locked = False
+        self.reasons = []
+
+    def inspect(self, engine):
+
+        reasons = []
+
+        if engine.temperature_c >= self.MAX_TEMPERATURE:
+            reasons.append("Overtemperature")
+
+        if engine.stored_j > self.MAX_STORAGE:
+            reasons.append("Storage capacity exceeded")
+
+        if reasons:
+            self.locked = True
+            self.reasons = reasons
+
+        return {
+            "locked": self.locked,
+            "reasons": self.reasons
+        }
+
+    def emergency_stop(self):
+        self.locked = True
+        self.reasons = ["Emergency stop activated"]
+
+    def reset(self, temperature_c):
+        # Reset requires safe conditions and
+        # an authorized physical inspection.
+        if temperature_c < 40:
+            self.locked = False
+            self.reasons = []
+            return True
+
+        return False
+
+
+
+
+# backend/main.py
+
+from fastapi import FastAPI, HTTPException
+from models import EnergyEvent
+from energy_engine import EnergyEngine
+from safety import SafetySupervisor
+
+app = FastAPI(title="AEGIS-X Control API")
+
+engine = EnergyEngine()
+safety = SafetySupervisor()
+
+
+@app.get("/api/status")
+def status():
+
+    return {
+        "stored_energy_j": engine.stored_j,
+        "capacity_j": engine.capacity_j,
+        "temperature_c": engine.temperature_c,
+        "safety_locked": safety.locked,
+        "recovered_energy_j": engine.recovered_j,
+        "dissipated_energy_j": engine.dissipated_j
+    }
+
+
+@app.post("/api/energy/process")
+def process_energy(event: EnergyEvent):
+
+    if safety.locked:
+        raise HTTPException(
+            status_code=423,
+            detail="Safety lock active"
+        )
+
+    result = engine.process(event)
+
+    protection = safety.inspect(engine)
+
+    return {
+        "energy": result,
+        "protection": protection
+    }
+
+
+@app.post("/api/emergency-stop")
+def emergency_stop():
+
+    safety.emergency_stop()
+
+    return {"status": "LOCKED"}
+
+
+
+
+fastapi>=0.115
+uvicorn>=0.30
+pydantic>=2.8
+pytest>=8.0
+httpx>=0.27
+
+
+
+cd backend
+pip install -r requirements.txt
+uvicorn main:app --reload
+
+
+
+// frontend/src/App.jsx
+
+import React, { useEffect, useState } from "react";
+
+const API = "http://localhost:8000";
+
+export default function App() {
+  const [status, setStatus] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function refresh() {
+    try {
+      const response = await fetch(`${API}/api/status`);
+      if (!response.ok) throw new Error("API unavailable");
+      setStatus(await response.json());
+    } catch {
+      setMessage("Connection unavailable");
+    }
+  }
+
+  async function simulate(type, joules) {
+    setLoading(true);
+
+    try {
+      const response = await fetch(
+        `${API}/api/energy/process`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            energy_type: type,
+            incoming_joules: joules,
+            temperature_c: 30,
+            confidence: 0.95
+          })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Simulation rejected");
+      }
+
+      setMessage(JSON.stringify(data.energy));
+      await refresh();
+
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function emergencyStop() {
+    await fetch(`${API}/api/emergency-stop`, {
+      method: "POST"
+    });
+    await refresh();
+    setMessage("Emergency safety lock activated");
+  }
+
+  useEffect(() => {
+    refresh();
+
+    const timer = setInterval(refresh, 2000);
+
+    return () => clearInterval(timer);
+  }, []);
+
+  const percent = status
+    ? Math.min(
+        100,
+        status.stored_energy_j /
+        status.capacity_j * 100
+      )
+    : 0;
+
+  return (
+    <main className="dashboard">
+      <h1>AEGIS-X COMMAND CENTER</h1>
+      <p>Adaptive Humanoid Energy Management</p>
+
+      <section className="panel">
+        <h2>Energy Storage</h2>
+        <h1>{status?.stored_energy_j ?? "--"} J</h1>
+
+        <progress value={percent} max="100" />
+
+        <p>{percent.toFixed(1)}% capacity</p>
+      </section>
+
+      <section className="panel">
+        <h2>Thermal Monitoring</h2>
+        <h1>{status?.temperature_c ?? "--"} °C</h1>
+
+        <p>
+          Safety: {status?.safety_locked
+            ? "LOCKED"
+            : "MONITORING"}
+        </p>
+      </section>
+
+      <section className="panel">
+        <h2>Energy Simulation</h2>
+
+        <button
+          disabled={loading || status?.safety_locked}
+          onClick={() => simulate("kinetic", 500)}
+        >
+          Simulate Kinetic Event
+        </button>
+
+        <button
+          disabled={loading || status?.safety_locked}
+          onClick={() => simulate("electrical", 300)}
+        >
+          Simulate Electrical Event
+        </button>
+
+        <button
+          disabled={loading || status?.safety_locked}
+          onClick={() => simulate("thermal", 200)}
+        >
+          Simulate Thermal Event
+        </button>
+      </section>
+
+      <section className="panel">
+        <h2>Safety Controls</h2>
+
+        <button
+          className="emergency"
+          onClick={emergencyStop}
+        >
+          EMERGENCY STOP
+        </button>
+
+        <p role="status">{message}</p>
+      </section>
+    </main>
+  );
+}
+
+
+
+
+/* frontend/src/App.css */
+
+body {
+  margin: 0;
+  background: #101722;
+  color: #e8f2ff;
+  font-family: Arial, sans-serif;
+}
+
+.dashboard {
+  max-width: 1000px;
+  margin: auto;
+  padding: 24px;
+}
+
+.panel {
+  background: #1c2939;
+  border: 1px solid #35475d;
+  border-radius: 14px;
+  padding: 22px;
+  margin: 18px 0;
+}
+
+button {
+  padding: 13px 18px;
+  margin: 6px;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  background: #1686d9;
+  color: white;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.emergency {
+  background: #c52e3b;
+  font-weight: bold;
+}
+
+progress {
+  width: 100%;
+  height: 18px;
+}
+
+
+
+
+from energy_engine import EnergyEngine
+from safety import SafetySupervisor
+from models import EnergyEvent, EnergyType
+
+
+def make_event(kind, joules=500):
+    return EnergyEvent(
+        energy_type=kind,
+        incoming_joules=joules,
+        temperature_c=30,
+        confidence=0.95
+    )
+
+
+def test_kinetic_recovery():
+    bot = EnergyEngine()
+    result = bot.process(
+        make_event(EnergyType.KINETIC)
+    )
+    assert result["accepted_j"] == 175
+
+
+def test_storage_limit():
+    bot = EnergyEngine()
+    bot.stored_j = 4900
+
+    bot.process(make_event(EnergyType.KINETIC, 5000))
+
+    assert bot.stored_j <= bot.capacity_j
+
+
+def test_low_confidence_rejected():
+    bot = EnergyEngine()
+
+    event = EnergyEvent(
+        energy_type=EnergyType.THERMAL,
+        incoming_joules=500,
+        temperature_c=30,
+        confidence=0.20
+    )
+
+    result = bot.process(event)
+
+    assert result["accepted_j"] == 0
+
+
+def test_emergency_lock():
+    safety = SafetySupervisor()
+    safety.emergency_stop()
+
+    assert safety.locked is True
+
+
+
+pytest -v
+
+
+
+flowchart TB
+    A[AEGIS-X Humanoid]
+    B[Onboard Edge Computer]
+    C[Independent Safety Controller]
+    D[Local Energy Management]
+    E[Secure Telemetry Gateway]
+    F[Google Cloud IoT Integration Layer]
+    G[Cloud Run API]
+    H[Cloud Monitoring]
+    I[BigQuery Analytics]
+    J[React Command Dashboard]
+
+    A --> B
+    B --> C
+    C --> D
+    B --> E
+    E --> F
+    F --> G
+    G --> H
+    G --> I
+    G --> J
+    C -. Emergency override .-> D
+
+
+
+
+# aegis_x_2/energy_ai.py
+
+from dataclasses import dataclass
+from enum import Enum
+from collections import deque
+from threading import RLock
+import time
+
+
+class EnergyChannel(Enum):
+    KINETIC = "kinetic"
+    ELECTRICAL = "electrical"
+    THERMAL = "thermal"
+
+
+@dataclass
+class EnergyReading:
+    channel: EnergyChannel
+    joules: float
+    temperature: float
+    confidence: float
+
+
+class EnergyStorage:
+
+    def __init__(self, capacity=10000):
+        self.capacity = capacity
+        self.energy = 2000
+        self.lock = RLock()
+
+    def store(self, amount):
+
+        with self.lock:
+            available = self.capacity - self.energy
+            accepted = min(max(0, amount), available)
+
+            self.energy += accepted
+
+            return accepted
+
+    def get_status(self):
+
+        with self.lock:
+            return {
+                "energy": self.energy,
+                "capacity": self.capacity,
+                "percentage": (
+                    self.energy / self.capacity
+                ) * 100
+            }
+
+
+class AegisAI:
+
+    EFFICIENCY = {
+        EnergyChannel.KINETIC: 0.35,
+        EnergyChannel.ELECTRICAL: 0.50,
+        EnergyChannel.THERMAL: 0.08
+    }
+
+    def __init__(self, robot_id):
+
+        self.robot_id = robot_id
+        self.storage = EnergyStorage()
+        self.temperature = 25.0
+        self.emergency_lock = False
+        self.history = deque(maxlen=100)
+        self.lock = RLock()
+
+    def classify(self, reading):
+
+        if reading.confidence < 0.80:
+            return "UNVERIFIED"
+
+        if reading.temperature > 60:
+            return "THERMAL_WARNING"
+
+        return reading.channel.value.upper()
+
+    def process(self, reading):
+
+        with self.lock:
+
+            if self.emergency_lock:
+                return {"status": "LOCKED"}
+
+            classification = self.classify(reading)
+
+            if classification in (
+                "UNVERIFIED",
+                "THERMAL_WARNING"
+            ):
+                return {
+                    "status": "REJECTED",
+                    "reason": classification
+                }
+
+            if reading.joules < 0:
+                return {"status": "INVALID_INPUT"}
+
+            efficiency = self.EFFICIENCY[reading.channel]
+
+            recoverable = reading.joules * efficiency
+
+            accepted = self.storage.store(recoverable)
+
+            dissipated = reading.joules - accepted
+
+            self.temperature += accepted * 0.0001
+
+            result = {
+                "robot": self.robot_id,
+                "channel": classification,
+                "recovered_j": round(accepted, 2),
+                "dissipated_j": round(dissipated, 2),
+                "storage": self.storage.get_status(),
+                "temperature": round(self.temperature, 2),
+                "timestamp": time.time()
+            }
+
+            self.history.append(result)
+
+            return result
+
+    def emergency_stop(self):
+
+        with self.lock:
+            self.emergency_lock = True
+
+    def status(self):
+
+        return {
+            "robot_id": self.robot_id,
+            "storage": self.storage.get_status(),
+            "temperature": self.temperature,
+            "locked": self.emergency_lock
+        }
+
+
+if __name__ == "__main__":
+
+    robot = AegisAI("AEGIS-HUMANOID-001")
+
+    event = EnergyReading(
+        channel=EnergyChannel.KINETIC,
+        joules=1500,
+        temperature=30,
+        confidence=0.99
+    )
+
+    print(robot.process(event))
+    print(robot.status())
+
+
+
+
+# aegis_x_2/swarm.py
+
+from energy_ai import AegisAI
+
+
+class AegisSwarm:
+
+    def __init__(self, robot_count=3):
+
+        self.bots = [
+            AegisAI(f"AEGIS-{i:03}")
+            for i in range(robot_count)
+        ]
+
+    def fleet_status(self):
+
+        return [
+            bot.status()
+            for bot in self.bots
+        ]
+
+    def total_energy(self):
+
+        return sum(
+            bot.storage.energy
+            for bot in self.bots
+        )
+
+    def emergency_stop_all(self):
+
+        for bot in self.bots:
+            bot.emergency_stop()
+
+
+if __name__ == "__main__":
+
+    swarm = AegisSwarm(robot_count=5)
+
+    print("AEGIS-X FLEET")
+    print("Total stored energy:",
+          swarm.total_energy())
+
+    for robot in swarm.fleet_status():
+        print(robot)
+
+
+
+
+flowchart TD
+ A[Sensor Network] --> B[AI Detection]
+ B --> C[Energy Classification]
+ C --> D{Safety Supervisor}
+ D -->|Safe| E[Recovery Assessment]
+ D -->|Unsafe| F[Protective Isolation]
+ E --> G[Energy Conversion]
+ G --> H[Storage Management]
+ H --> I[Robot Power Systems]
+ I --> J[Cooling and Diagnostics]
+ J --> K[Continuous Monitoring]
+ K --> A
+ F --> J
+
+
+
+
+flowchart TB
+  subgraph FLEET["5 HUMANOID ROBOTS"]
+    R1[AEGIS CORE]
+    R2[AEGIS KINETIC]
+    R3[AEGIS ELECTRIC]
+    R4[AEGIS THERMAL]
+    R5[AEGIS GUARD]
+  end
+
+  subgraph EDGE["ROBOT EDGE COMPUTING"]
+    S[Sensor Fusion]
+    A[Adaptive Energy AI]
+    P[Power Management]
+    H[Independent Safety Controller]
+  end
+
+  subgraph SIM["SIMULATION"]
+    ROS[ROS 2]
+    GZ[Gazebo]
+    T[Digital Twin]
+  end
+
+  subgraph CONTROL["OPERATOR SYSTEM"]
+    API[Python FastAPI]
+    UI[React Dashboard]
+  end
+
+  R1 --> S
+  R2 --> S
+  R3 --> S
+  R4 --> S
+  R5 --> S
+  S --> A
+  A --> P
+  S --> H
+  P --> ROS
+  H --> ROS
+  ROS <--> GZ
+  GZ --> T
+  ROS --> API
+  API --> UI
+
+
+
+AEGIS-X-3/
+├── backend/
+│   ├── main.py
+│   ├── models.py
+│   ├── energy_engine.py
+│   ├── adaptive_ai.py
+│   ├── fleet.py
+│   └── requirements.txt
+├── ros2_ws/src/
+│   └── aegis_robot/
+│       ├── package.xml
+│       ├── setup.py
+│       ├── setup.cfg
+│       ├── resource/aegis_robot
+│       └── aegis_robot/
+│           ├── __init__.py
+│           ├── energy_node.py
+│           └── safety_node.py
+├── gazebo/
+│   ├── worlds/
+│   │   └── aegis_lab.sdf
+│   └── models/
+│       └── aegis_humanoid/
+├── frontend/
+│   └── src/
+│       ├── App.jsx
+│       └── App.css
+├── tests/
+│   └── test_system.py
+└── docker-compose.yml
+
+
+
+
+from enum import Enum
+from pydantic import BaseModel, Field
+
+
+class EnergyType(str, Enum):
+    KINETIC = "kinetic"
+    ELECTRICAL = "electrical"
+    THERMAL = "thermal"
+
+
+class EnergyEvent(BaseModel):
+    robot_id: str
+    energy_type: EnergyType
+    incoming_joules: float = Field(ge=0, le=10000)
+    temperature_c: float = Field(ge=-20, le=150)
+    confidence: float = Field(ge=0, le=1)
+
+
+class EnergyResult(BaseModel):
+    robot_id: str
+    channel: str
+    recovered_j: float
+    dissipated_j: float
+    storage_j: float
+    temperature_c: float
+    safe: bool
+    message: str
+
+
+
+
+from threading import RLock
+
+
+class EnergyEngine:
+
+    EFFICIENCY = {
+        "kinetic": 0.35,
+        "electrical": 0.50,
+        "thermal": 0.08
+    }
+
+    def __init__(self, capacity=10000):
+        self.capacity = capacity
+        self.storage = 2000.0
+        self.temperature = 25.0
+        self.total_recovered = 0.0
+        self.total_dissipated = 0.0
+        self.lock = RLock()
+
+    def process(self, channel, incoming, temperature):
+
+        with self.lock:
+
+            if channel not in self.EFFICIENCY:
+                raise ValueError("Unsupported channel")
+
+            if incoming < 0:
+                raise ValueError("Invalid energy")
+
+            if temperature >= 60 or self.temperature >= 60:
+                return {
+                    "recovered": 0.0,
+                    "dissipated": incoming,
+                    "safe": False
+                }
+
+            efficiency = self.EFFICIENCY[channel]
+
+            potential = incoming * efficiency
+
+            available = max(
+                0.0,
+                self.capacity - self.storage
+            )
+
+            recovered = min(potential, available)
+
+            dissipated = incoming - recovered
+
+            self.storage += recovered
+            self.total_recovered += recovered
+            self.total_dissipated += dissipated
+
+            # Illustrative thermal model
+            self.temperature += recovered * 0.0001
+
+            return {
+                "recovered": round(recovered, 2),
+                "dissipated": round(dissipated, 2),
+                "safe": True
+            }
+
+    def status(self):
+
+        with self.lock:
+            return {
+                "storage": round(self.storage, 2),
+                "capacity": self.capacity,
+                "temperature": round(
+                    self.temperature, 2
+                ),
+                "recovered_total": round(
+                    self.total_recovered, 2
+                ),
+                "dissipated_total": round(
+                    self.total_dissipated, 2
+                )
+            }
+
+
+
+
+class AdaptiveEnergyAI:
+
+    def __init__(self):
+        self.efficiency = {
+            "kinetic": 0.35,
+            "electrical": 0.50,
+            "thermal": 0.08
+        }
+
+        self.learning_rate = 0.05
+
+    def update(self, channel, input_j, output_j):
+
+        if channel not in self.efficiency:
+            raise ValueError("Unknown channel")
+
+        if input_j <= 0 or output_j < 0:
+            raise ValueError("Invalid measurements")
+
+        observed = min(1.0, output_j / input_j)
+
+        old = self.efficiency[channel]
+
+        updated = (
+            old * (1 - self.learning_rate)
+            + observed * self.learning_rate
+        )
+
+        self.efficiency[channel] = updated
+
+        return round(updated, 4)
+
+    def report(self):
+        return dict(self.efficiency)
+
+
+
+
+from energy_engine import EnergyEngine
+from adaptive_ai import AdaptiveEnergyAI
+
+
+class Robot:
+
+    def __init__(self, robot_id, role):
+
+        self.robot_id = robot_id
+        self.role = role
+        self.engine = EnergyEngine()
+        self.ai = AdaptiveEnergyAI()
+        self.locked = False
+
+    def process_event(self, event):
+
+        if self.locked:
+            return {"status": "LOCKED"}
+
+        result = self.engine.process(
+            event["channel"],
+            event["joules"],
+            event["temperature"]
+        )
+
+        return {
+            "robot_id": self.robot_id,
+            "role": self.role,
+            **result,
+            "storage": self.engine.status()
+        }
+
+
+class AegisFleet:
+
+    def __init__(self):
+
+        roles = [
+            ("AEGIS-001", "CORE"),
+            ("AEGIS-002", "KINETIC"),
+            ("AEGIS-003", "ELECTRIC"),
+            ("AEGIS-004", "THERMAL"),
+            ("AEGIS-005", "GUARD")
+        ]
+
+        self.robots = {
+            robot_id: Robot(robot_id, role)
+            for robot_id, role in roles
+        }
+
+    def fleet_status(self):
+
+        return {
+            robot_id: {
+                "role": robot.role,
+                "locked": robot.locked,
+                **robot.engine.status()
+            }
+            for robot_id, robot in self.robots.items()
+        }
+
+    def emergency_stop_all(self):
+
+        for robot in self.robots.values():
+            robot.locked = True
+
+    def total_energy(self):
+
+        return sum(
+            robot.engine.storage
+            for robot in self.robots.values()
+        )
+
+
+
+
+from fastapi import FastAPI, HTTPException
+from models import EnergyEvent
+from fleet import AegisFleet
+
+app = FastAPI(title="AEGIS-X 3.0")
+
+fleet = AegisFleet()
+
+
+@app.get("/api/fleet")
+def get_fleet():
+    return fleet.fleet_status()
+
+
+@app.get("/api/energy")
+def get_energy():
+    return {
+        "total_storage_j": fleet.total_energy(),
+        "robots": fleet.fleet_status()
+    }
+
+
+@app.post("/api/energy/event")
+def energy_event(event: EnergyEvent):
+
+    robot = fleet.robots.get(event.robot_id)
+
+    if robot is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Unknown robot"
+        )
+
+    if robot.locked:
+        raise HTTPException(
+            status_code=423,
+            detail="Robot safety lock active"
+        )
+
+    if event.confidence < 0.8:
+        raise HTTPException(
+            status_code=422,
+            detail="Unverified event"
+        )
+
+    result = robot.process_event({
+        "channel": event.energy_type.value,
+        "joules": event.incoming_joules,
+        "temperature": event.temperature_c
+    })
+
+    return result
+
+
+@app.post("/api/fleet/emergency-stop")
+def stop_fleet():
+
+    fleet.emergency_stop_all()
+
+    return {
+        "status": "ALL ROBOTS LOCKED"
+    }
+
+
+
+fastapi>=0.115
+uvicorn>=0.30
+pydantic>=2.8
+pytest>=8.0
+httpx>=0.27
+
+
+/aegis_001
+/aegis_002
+/aegis_003
+/aegis_004
+/aegis_005
+
+
+
+import json
+
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import String, Bool
+
+
+class AegisEnergyNode(Node):
+
+    def __init__(self):
+
+        super().__init__("aegis_energy_node")
+
+        self.declare_parameter(
+            "robot_id", "AEGIS-001"
+        )
+
+        self.robot_id = (
+            self.get_parameter("robot_id")
+            .value
+        )
+
+        self.storage = 2000.0
+        self.capacity = 10000.0
+        self.temperature = 25.0
+        self.locked = False
+
+        self.status_pub = self.create_publisher(
+            String, "energy/status", 10
+        )
+
+        self.safety_sub = self.create_subscription(
+            Bool,
+            "safety/locked",
+            self.safety_callback,
+            10
+        )
+
+        self.timer = self.create_timer(
+            1.0, self.publish_status
+        )
+
+    def safety_callback(self, msg):
+
+        self.locked = msg.data
+
+        if self.locked:
+            self.get_logger().error(
+                "Safety lock activated"
+            )
+
+    def publish_status(self):
+
+        message = String()
+
+        message.data = json.dumps({
+            "robot_id": self.robot_id,
+            "storage_j": self.storage,
+            "capacity_j": self.capacity,
+            "temperature_c": self.temperature,
+            "locked": self.locked
+        })
+
+        self.status_pub.publish(message)
+
+
+def main(args=None):
+
+    rclpy.init(args=args)
+
+    node = AegisEnergyNode()
+
+    try:
+        rclpy.spin(node)
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+
+import rclpy
+
+from rclpy.node import Node
+from std_msgs.msg import Bool, Float32
+
+
+class AegisSafetyNode(Node):
+
+    def __init__(self):
+
+        super().__init__("aegis_safety_node")
+
+        self.locked = False
+
+        self.publisher = self.create_publisher(
+            Bool, "safety/locked", 10
+        )
+
+        self.subscription = self.create_subscription(
+            Float32,
+            "sensors/temperature",
+            self.temperature_callback,
+            10
+        )
+
+    def temperature_callback(self, msg):
+
+        if msg.data >= 60.0:
+            self.locked = True
+
+        signal = Bool()
+        signal.data = self.locked
+
+        self.publisher.publish(signal)
+
+
+def main(args=None):
+
+    rclpy.init(args=args)
+
+    node = AegisSafetyNode()
+
+    try:
+        rclpy.spin(node)
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+
+<?xml version="1.0"?>
+<package format="3">
+  <name>aegis_robot</name>
+  <version>3.0.0</version>
+  <description>AEGIS-X humanoid energy simulation</description>
+
+  <maintainer email="developer@example.com">
+    AEGIS-X Development
+  </maintainer>
+
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_python</buildtool_depend>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
+
+
+
+
+from setuptools import setup
+
+package_name = "aegis_robot"
+
+setup(
+    name=package_name,
+    version="3.0.0",
+    packages=[package_name],
+    data_files=[
+        (
+            "share/ament_index/resource_index/packages",
+            ["resource/aegis_robot"]
+        ),
+        (
+            "share/aegis_robot",
+            ["package.xml"]
+        ),
+    ],
+    install_requires=["setuptools"],
+    zip_safe=True,
+    entry_points={
+        "console_scripts": [
+            "energy_node = aegis_robot.energy_node:main",
+            "safety_node = aegis_robot.safety_node:main",
+        ],
+    },
+)
+
+
+
+[develop]
+script_dir=$base/lib/aegis_robot
+
+[install]
+install_scripts=$base/lib/aegis_robot
+
+
+touch ros2_ws/src/aegis_robot/resource/aegis_robot
+touch ros2_ws/src/aegis_robot/aegis_robot/__init__.py
+
+
+
+<?xml version="1.0" ?>
+<sdf version="1.9">
+  <world name="aegis_lab">
+
+    <physics name="physics" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <gravity>0 0 -9.81</gravity>
+
+    <plugin
+      filename="gz-sim-physics-system"
+      name="gz::sim::systems::Physics"/>
+
+    <plugin
+      filename="gz-sim-user-commands-system"
+      name="gz::sim::systems::UserCommands"/>
+
+    <plugin
+      filename="gz-sim-scene-broadcaster-system"
+      name="gz::sim::systems::SceneBroadcaster"/>
+
+    <light name="sun" type="directional">
+      <pose>0 0 10 0 0 0</pose>
+      <direction>-0.5 0.2 -1</direction>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+    </light>
+
+    <model name="laboratory_floor">
+      <static>true</static>
+      <link name="floor">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>30 30</size>
+            </plane>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+
+    <model name="aegis_001_marker">
+      <static>true</static>
+      <pose>-4 0 0.5 0 0 0</pose>
+      <link name="marker">
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.5 0.5 1</size>
+            </box>
+          </geometry>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>
+
+
+
+
+#!/usr/bin/env bash
+
+set -e
+
+IDS=(
+  AEGIS-001
+  AEGIS-002
+  AEGIS-003
+  AEGIS-004
+  AEGIS-005
+)
+
+for ID in "${IDS[@]}"; do
+
+  ros2 run aegis_robot energy_node \
+    --ros-args \
+    -r __node:="${ID}_energy" \
+    -p robot_id:="${ID}" \
+    &
+
+done
+
+wait
+
+
+
+
+import React, { useEffect, useState } from "react";
+import "./App.css";
+
+const API = "http://localhost:8000";
+
+export default function App() {
+
+  const [fleet, setFleet] = useState({});
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function refresh() {
+    try {
+      const response = await fetch(`${API}/api/fleet`);
+
+      if (!response.ok) throw new Error("API error");
+
+      setFleet(await response.json());
+      setError("");
+
+    } catch {
+      setError("Backend connection unavailable");
+    }
+  }
+
+  async function emergencyStop() {
+
+    if (!window.confirm(
+      "Lock all five simulated robots?"
+    )) return;
+
+    setBusy(true);
+
+    try {
+      const response = await fetch(
+        `${API}/api/fleet/emergency-stop`,
+        { method: "POST" }
+      );
+
+      if (!response.ok) throw new Error("Stop failed");
+
+      await refresh();
+
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+
+    const timer = setInterval(refresh, 2000);
+
+    return () => clearInterval(timer);
+  }, []);
+
+  const robots = Object.entries(fleet);
+
+  const total = robots.reduce(
+    (sum, [, robot]) => sum + robot.storage,
+    0
+  );
+
+  return (
+    <main className="app">
+
+      <header>
+        <h1>AEGIS-X 3.0</h1>
+        <p>Adaptive Humanoid Energy Network</p>
+      </header>
+
+      <section className="overview">
+        <article>
+          <small>CONNECTED ROBOTS</small>
+          <h2>{robots.length} / 5</h2>
+        </article>
+
+        <article>
+          <small>TOTAL STORED ENERGY</small>
+          <h2>{total.toFixed(0)} J</h2>
+        </article>
+
+        <article>
+          <small>FLEET STATE</small>
+          <h2>
+            {robots.some(([, r]) => r.locked)
+              ? "SAFETY LOCK"
+              : "MONITORING"}
+          </h2>
+        </article>
+      </section>
+
+      <section className="fleet">
+        {robots.map(([id, robot]) => (
+          <article className="robot" key={id}>
+            <h3>{id}</h3>
+            <p>{robot.role}</p>
+
+            <p>
+              Storage: {robot.storage.toFixed(0)} J
+            </p>
+
+            <progress
+              value={robot.storage}
+              max={robot.capacity}
+            />
+
+            <p>
+              Temperature: {robot.temperature} °C
+            </p>
+
+            <p>
+              State: {robot.locked
+                ? "LOCKED"
+                : "ACTIVE"}
+            </p>
+          </article>
+        ))}
+      </section>
+
+      {error && <p role="alert">{error}</p>}
+
+      <button
+        className="stop"
+        disabled={busy}
+        onClick={emergencyStop}
+      >
+        EMERGENCY STOP — ALL SIMULATED ROBOTS
+      </button>
+
+    </main>
+  );
+}
+
+
+
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #0b1421;
+  color: #e6f2ff;
+  font-family: Arial, sans-serif;
+}
+
+.app {
+  max-width: 1200px;
+  margin: auto;
+  padding: 25px;
+}
+
+header {
+  border-bottom: 1px solid #34465d;
+  padding-bottom: 15px;
+}
+
+.overview,
+.fleet {
+  display: grid;
+  grid-template-columns:
+    repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin-top: 25px;
+}
+
+article {
+  background: #17283a;
+  border: 1px solid #314860;
+  border-radius: 12px;
+  padding: 20px;
+}
+
+small {
+  color: #8fb6d6;
+}
+
+progress {
+  width: 100%;
+}
+
+.stop {
+  width: 100%;
+  margin-top: 25px;
+  padding: 17px;
+  border: 0;
+  border-radius: 8px;
+  background: #c62838;
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.stop:disabled {
+  opacity: 0.5;
+}
+
+
+
+import sys
+from pathlib import Path
+
+sys.path.insert(
+    0,
+    str(Path(__file__).parents[1] / "backend")
+)
+
+from energy_engine import EnergyEngine
+from fleet import AegisFleet
+
+
+def test_five_robots_created():
+
+    fleet = AegisFleet()
+
+    assert len(fleet.robots) == 5
+
+
+def test_energy_recovery():
+
+    engine = EnergyEngine()
+
+    result = engine.process(
+        "kinetic", 1000, 30
+    )
+
+    assert result["recovered"] == 350
+    assert result["safe"] is True
+
+
+def test_storage_never_exceeds_capacity():
+
+    engine = EnergyEngine()
+
+    engine.storage = 9900
+
+    engine.process("kinetic", 10000, 30)
+
+    assert engine.storage <= engine.capacity
+
+
+def test_thermal_protection():
+
+    engine = EnergyEngine()
+
+    result = engine.process(
+        "thermal", 1000, 75
+    )
+
+    assert result["safe"] is False
+    assert result["recovered"] == 0
+
+
+def test_fleet_emergency_stop():
+
+    fleet = AegisFleet()
+
+    fleet.emergency_stop_all()
+
+    assert all(
+        robot.locked
+        for robot in fleet.robots.values()
+    )
+
+
+
+cd AEGIS-X-3/backend
+
+python3 -m venv .venv
+source .venv/bin/activate
+
+pip install -r requirements.txt
+
+uvicorn main:app --reload
+
+
+
+source /opt/ros/jazzy/setup.bash
+
+cd AEGIS-X-3/ros2_ws
+
+colcon build --symlink-install
+
+source install/setup.bash
+
+ros2 run aegis_robot energy_node
+
+
+gz sim gazebo/worlds/aegis_lab.sdf
+
+
+cd AEGIS-X-3/frontend
+
+npm install
+npm run dev
+
+
+
+cd AEGIS-X-3
+
+pytest -v
