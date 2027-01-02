@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ferrari Daytona SP3 — Yellow & Black Livery 3D</title>
+  <style>
+    :root {
+      --bg: #0b0d10;
+      --panel: rgba(18, 20, 24, 0.72);
+      --border: rgba(244, 196, 0, 0.35);
+      --yellow: #f4c400;
+      --black: #141518;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+
+    #canvas-container {
+      width: 100vw;
+      height: 100vh;
+    }
+
+    .hud {
+      position: fixed;
+      z-index: 10;
+      backdrop-filter: blur(12px);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    }
+
+    .hud-header {
+      top: 20px;
+      left: 20px;
+    }
+
+    .hud-header h1 {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--yellow);
+    }
+
+    .hud-header p {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .hud-controls {
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .btn {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .btn:hover {
+      border-color: var(--yellow);
+      color: var(--yellow);
+    }
+
+    .btn.active {
+      background: var(--yellow);
+      color: var(--black);
+      border-color: var(--yellow);
+    }
+
+    .hud-specs {
+      top: 20px;
+      right: 20px;
+      font-size: 12px;
+      min-width: 190px;
+    }
+
+    .spec-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .spec-row:last-child { border-bottom: none; }
+    .spec-label { color: var(--muted); }
+    .spec-value { font-weight: 600; color: var(--text); }
+
+    .swatch {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div class="hud hud-header">
+    <h1>Ferrari Daytona SP3</h1>
+    <p>Modified Yellow &amp; Black Decal Livery • #03</p>
+  </div>
+
+  <div class="hud hud-specs">
+    <div class="spec-row"><span class="spec-label">Primary</span><span class="spec-value"><span class="swatch" style="background:#f4c400"></span>#F4C400</span></div>
+    <div class="spec-row"><span class="spec-label">Secondary</span><span class="spec-value"><span class="swatch" style="background:#141518;border:1px solid #444"></span>#141518</span></div>
+    <div class="spec-row"><span class="spec-label">Engine</span><span class="spec-value">6.5L V12 NA</span></div>
+    <div class="spec-row"><span class="spec-label">Roundel</span><span class="spec-value">#03 Matte</span></div>
+  </div>
+
+  <div class="hud hud-controls">
+    <button class="btn active" data-view="hero">3/4 Hero</button>
+    <button class="btn" data-view="top">Up (Top)</button>
+    <button class="btn" data-view="bottom">Down (Under)</button>
+    <button class="btn" data-view="front">Front</button>
+    <button class="btn" data-view="rear">Rear</button>
+    <button class="btn" id="toggle-spin">Auto-Rotate</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // Scene & Camera
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x181a1f);
+    scene.fog = new THREE.Fog(0x181a1f, 12, 30);
+
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(5.2, 2.1, 5.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0, 0.65, 0);
+
+    // Lighting (Architectural Studio)
+    scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+
+    const keyLight = new THREE.DirectionalLight(0xfff4d6, 2.4);
+    keyLight.position.set(6, 10, 6);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0x9cb8ff, 0.9);
+    fillLight.position.set(-7, 4, -5);
+    scene.add(fillLight);
+
+    const underLight = new THREE.DirectionalLight(0xffffff, 1.1);
+    underLight.position.set(0, -6, 2);
+    scene.add(underLight);
+
+    // Damp Concrete Studio Floor
+    const floorGeo = new THREE.CircleGeometry(18, 64);
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0x3a3e44,
+      roughness: 0.35,
+      metalness: 0.15
+    });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Materials
+    const yellowPaint = new THREE.MeshPhysicalMaterial({
+      color: 0xf4c400,
+      metalness: 0.25,
+      roughness: 0.14,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06
+    });
+
+    const blackDecal = new THREE.MeshPhysicalMaterial({
+      color: 0x141518,
+      metalness: 0.35,
+      roughness: 0.22,
+      clearcoat: 0.8
+    });
+
+    const carbonMat = new THREE.MeshStandardMaterial({
+      color: 0x1e2024,
+      roughness: 0.42,
+      metalness: 0.55
+    });
+
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0b0e12,
+      metalness: 0.1,
+      roughness: 0.05,
+      transmission: 0.45,
+      transparent: true,
+      opacity: 0.85
+    });
+
+    const drlMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xffffff,
+      emissiveIntensity: 3
+    });
+
+    const taillightMat = new THREE.MeshStandardMaterial({
+      color: 0xff1111,
+      emissive: 0xff1515,
+      emissiveIntensity: 3.5
+    });
+
+    // Helper: Procedural #03 Roundel Texture
+    function createRoundelTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#141518';
+      ctx.beginPath();
+      ctx.arc(128, 128, 118, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#f4c400';
+      ctx.lineWidth = 8;
+      ctx.stroke();
+      ctx.fillStyle = '#f4c400';
+      ctx.font = 'italic 900 112px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('03', 124, 134);
+      return new THREE.CanvasTexture(c);
+    }
+
+    const roundelMat = new THREE.MeshBasicMaterial({
+      map: createRoundelTexture(),
+      transparent: true
+    });
+
+    // Build Stylized Daytona SP3 Group
+    const car = new THREE.Group();
+    scene.add(car);
+
+    // Lower Carbon Chassis & Flat Underbody
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.18, 4.58), carbonMat);
+    chassis.position.set(0, 0.24, 0);
+    chassis.castShadow = true;
+    chassis.receiveShadow = true;
+    car.add(chassis);
+
+    // Main Yellow Sculpted Body
+    const bodyCore = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.48, 4.46), yellowPaint);
+    bodyCore.position.set(0, 0.56, 0);
+    bodyCore.castShadow = true;
+    car.add(bodyCore);
+
+    // Front & Rear Muscular Fenders
+    const fenderGeo = new THREE.BoxGeometry(0.46, 0.28, 1.45);
+    [[-0.82, 1.38], [0.82, 1.38], [-0.84, -1.35], [0.84, -1.35]].forEach(([x, z]) => {
+      const f = new THREE.Mesh(fenderGeo, yellowPaint);
+      f.position.set(x, 0.72, z);
+      f.castShadow = true;
+      car.add(f);
+    });
+
+    // Front Aero Splitter
+    const splitter = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.06, 0.45), carbonMat);
+    splitter.position.set(0, 0.18, 2.24);
+    car.add(splitter);
+
+    // Wrap-around Cockpit Canopy
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.42, 1.65), glassMat);
+    cabin.position.set(0, 0.96, 0.15);
+    cabin.castShadow = true;
+    car.add(cabin);
+
+    // Gloss-Black Targa Roof Panel
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.07, 1.05), blackDecal);
+    roof.position.set(0, 1.19, 0.08);
+    car.add(roof);
+
+    // Rear Engine Spine / Louvers
+    const engineDeck = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.24, 1.35), carbonMat);
+    engineDeck.position.set(0, 0.86, -1.18);
+    car.add(engineDeck);
+
+    // Center Racing Stripes (Yellow-Black-Yellow-Black-Yellow)
+    function addStripeSet(zPos, yPos, length, tiltX = 0) {
+      const g = new THREE.Group();
+      const sLeft = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.02, length), blackDecal);
+      sLeft.position.x = -0.15;
+      const sRight = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.02, length), blackDecal);
+      sRight.position.x = 0.15;
+      const sCenter = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.022, length), blackDecal);
+      g.add(sLeft, sRight, sCenter);
+      g.position.set(0, yPos, zPos);
+      g.rotation.x = tiltX;
+      car.add(g);
+    }
+    addStripeSet(1.45, 0.82, 1.5, 0.06);   // Hood
+    addStripeSet(0.08, 1.23, 1.05, 0);     // Roof
+    addStripeSet(-1.95, 0.81, 0.65, -0.05); // Rear deck
+
+    // Geometric Fender Hash Decals
+    [-0.82, 0.82].forEach((side) => {
+      for (let i = 0; i < 3; i++) {
+        const decal = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.015, 0.12), blackDecal);
+        decal.position.set(side, 0.865, 1.15 + i * 0.24);
+        decal.rotation.y = side > 0 ? -0.25 : 0.25;
+        car.add(decal);
+      }
+    });
+
+    // Side #03 Roundels
+    const roundelGeo = new THREE.CircleGeometry(0.22, 32);
+    const rLeft = new THREE.Mesh(roundelGeo, roundelMat);
+    rLeft.position.set(-1.005, 0.58, -0.35);
+    rLeft.rotation.y = -Math.PI / 2;
+    const rRight = new THREE.Mesh(roundelGeo, roundelMat);
+    rRight.position.set(1.005, 0.58, -0.35);
+    rRight.rotation.y = Math.PI / 2;
+    car.add(rLeft, rRight);
+
+    // Front DRL Blades
+    [-0.72, 0.72].forEach((x) => {
+      const drl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.035, 0.05), drlMat);
+      drl.position.set(x, 0.52, 2.24);
+      car.add(drl);
+    });
+
+    // Rear Horizontal Strakes & Full-Width LED Light Bar
+    const lightBar = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.035, 0.06), taillightMat);
+    lightBar.position.set(0, 0.72, -2.23);
+    car.add(lightBar);
+
+    for (let i = 0; i < 4; i++) {
+      const strake = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.03, 0.08), yellowPaint);
+      strake.position.set(0, 0.44 + i * 0.065, -2.23);
+      car.add(strake);
+    }
+
+    // Twin Center Exhausts & Rear Diffuser
+    [-0.16, 0.16].forEach((x) => {
+      const pipe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.16), carbonMat);
+      pipe.position.set(x, 0.37, -2.26);
+      car.add(pipe);
+    });
+    const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.18, 0.42), carbonMat);
+    diffuser.position.set(0, 0.24, -2.14);
+    car.add(diffuser);
+
+    // Wheels & Yellow Brake Calipers
+    const tireGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.3, 32);
+    tireGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.31, 5);
+    rimGeo.rotateZ(Math.PI / 2);
+    const caliperGeo = new THREE.BoxGeometry(0.08, 0.14, 0.1);
+
+    [
+      [-0.95, 1.38], [0.95, 1.38],
+      [-0.96, -1.35], [0.96, -1.35]
+    ].forEach(([x, z]) => {
+      const wheel = new THREE.Group();
+      wheel.add(new THREE.Mesh(tireGeo, carbonMat));
+      wheel.add(new THREE.Mesh(rimGeo, blackDecal));
+      const caliper = new THREE.Mesh(caliperGeo, yellowPaint);
+      caliper.position.set(x > 0 ? 0.04 : -0.04, 0.06, -0.14);
+      wheel.add(caliper);
+      wheel.position.set(x, 0.36, z);
+      wheel.castShadow = true;
+      car.add(wheel);
+    });
+
+    // Camera Presets
+    const views = {
+      hero:   { pos: [5.2, 2.1, 5.2],  target: [0, 0.65, 0] },
+      top:    { pos: [0, 8.2, 0.01],   target: [0, 0.4, 0] },
+      bottom: { pos: [0, -2.4, 4.8],   target: [0, 0.35, 0] },
+      front:  { pos: [0, 1.15, 6.4],   target: [0, 0.6, 0] },
+      rear:   { pos: [0, 1.25, -6.4],  target: [0, 0.6, 0] }
+    };
+
+    let targetPos = new THREE.Vector3(...views.hero.pos);
+    let targetLook = new THREE.Vector3(...views.hero.target);
+    let transitioning = false;
+    let autoSpin = false;
+
+    document.querySelectorAll('.btn[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.btn[data-view]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const v = views[btn.dataset.view];
+        targetPos.set(...v.pos);
+        targetLook.set(...v.target);
+        transitioning = true;
+      });
+    });
+
+    const spinBtn = document.getElementById('toggle-spin');
+    spinBtn.addEventListener('click', () => {
+      autoSpin = !autoSpin;
+      controls.autoRotate = autoSpin;
+      controls.autoRotateSpeed = 1.6;
+      spinBtn.classList.toggle('active', autoSpin);
+    });
+
+    controls.addEventListener('start', () => { transitioning = false; });
+
+    // Render Loop
+    function animate() {
+      requestAnimationFrame(animate);
+      if (transitioning) {
+        camera.position.lerp(targetPos, 0.08);
+        controls.target.lerp(targetLook, 0.08);
+        if (camera.position.distanceTo(targetPos) < 0.03) transitioning = false;
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
+
+
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ferrari Daytona SP3 — Advanced 3D Configurator</title>
+  <style>
+    :root {
+      --bg: #080a0d;
+      --panel: rgba(14, 16, 20, 0.72);
+      --border: rgba(244, 196, 0, 0.35);
+      --yellow: #f4c400;
+      --black: #141518;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+
+    #canvas-container { width: 100vw; height: 100vh; }
+
+    .hud {
+      position: fixed;
+      z-index: 10;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+    }
+
+    .hud-header { top: 20px; left: 20px; }
+    .hud-header h1 {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--yellow);
+    }
+    .hud-header p { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+    .hud-specs {
+      top: 20px;
+      right: 20px;
+      font-size: 11px;
+      min-width: 215px;
+    }
+    .hud-specs h2 {
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--yellow);
+      margin-bottom: 8px;
+    }
+    .spec-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .spec-row:last-child { border-bottom: none; }
+    .spec-label { color: var(--muted); }
+    .spec-value { font-weight: 600; color: var(--text); }
+
+    .hud-controls {
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: center;
+      max-width: 96vw;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .btn {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 7px;
+      padding: 7px 12px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .btn:hover { border-color: var(--yellow); color: var(--yellow); }
+    .btn.active {
+      background: var(--yellow);
+      color: var(--black);
+      border-color: var(--yellow);
+    }
+
+    .swatch {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+
+    .fps {
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      font-size: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--muted);
+      background: rgba(14, 16, 20, 0.6);
+      padding: 5px 9px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div class="hud hud-header">
+    <h1>Ferrari Daytona SP3</h1>
+    <p>Icona Series • Modified Yellow &amp; Black Decal (#03)</p>
+  </div>
+
+  <div class="hud hud-specs">
+    <h2>Telemetry &amp; Livery</h2>
+    <div class="spec-row"><span class="spec-label">Primary</span><span class="spec-value"><span class="swatch" style="background:#f4c400"></span>#F4C400</span></div>
+    <div class="spec-row"><span class="spec-label">Livery</span><span class="spec-value"><span class="swatch" style="background:#141518;border:1px solid #444"></span>#141518</span></div>
+    <div class="spec-row"><span class="spec-label">Engine</span><span class="spec-value">6.5L V12 NA (F140HC)</span></div>
+    <div class="spec-row"><span class="spec-label">Output</span><span class="spec-value">829 hp @ 9,250 rpm</span></div>
+    <div class="spec-row"><span class="spec-label">Dry Weight</span><span class="spec-value">1,485 kg</span></div>
+    <div class="spec-row"><span class="spec-label">Camera</span><span class="spec-value" id="hud-cam">3/4 Hero</span></div>
+  </div>
+
+  <div class="hud hud-controls">
+    <div class="btn-row">
+      <button class="btn active" data-view="hero">3/4 Hero</button>
+      <button class="btn" data-view="top">Up (Top)</button>
+      <button class="btn" data-view="bottom">Down (Under)</button>
+      <button class="btn" data-view="front">Front</button>
+      <button class="btn" data-view="rear">Rear</button>
+      <button class="btn" data-view="side">Side</button>
+    </div>
+    <div class="btn-row">
+      <button class="btn active" id="btn-lights">Lights: On</button>
+      <button class="btn" id="btn-lift">Underbody Lift</button>
+      <button class="btn" id="btn-finish">Finish: Gloss</button>
+      <button class="btn" id="btn-spin">Auto-Rotate</button>
+    </div>
+  </div>
+
+  <div class="fps" id="fps-counter">FPS: --</div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+    // --- Procedural Texture Generators ---
+    function createCarbonTexture() {
+      const size = 128;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#141619';
+      ctx.fillRect(0, 0, size, size);
+      const step = 16;
+      for (let y = 0; y < size; y += step) {
+        for (let x = 0; x < size; x += step) {
+          const alt = ((x + y) / step) % 2 === 0;
+          ctx.fillStyle = alt ? '#23262b' : '#101214';
+          ctx.fillRect(x, y, step, step / 2);
+          ctx.fillStyle = alt ? '#101214' : '#2a2e35';
+          ctx.fillRect(x, y + step / 2, step, step / 2);
+        }
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(10, 10);
+      return tex;
+    }
+
+    function createAsphaltTexture() {
+      const size = 512;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#383c42';
+      ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 18000; i++) {
+        const v = 40 + Math.floor(Math.random() * 45);
+        ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+        ctx.fillRect(Math.random() * size, Math.random() * size, 2, 2);
+      }
+      // Subtle damp patches
+      for (let i = 0; i < 18; i++) {
+        const grad = ctx.createRadialGradient(
+          Math.random() * size, Math.random() * size, 10,
+          Math.random() * size, Math.random() * size, 90
+        );
+        grad.addColorStop(0, 'rgba(18, 20, 24, 0.32)');
+        grad.addColorStop(1, 'rgba(18, 20, 24, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, size, size);
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(6, 6);
+      return tex;
+    }
+
+    function createRoundelTexture() {
+      const c = document.createElement('canvas');
+      c.width = c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 512, 512);
+      ctx.fillStyle = '#141518';
+      ctx.beginPath();
+      ctx.arc(256, 256, 236, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#f4c400';
+      ctx.lineWidth = 14;
+      ctx.stroke();
+      ctx.fillStyle = '#f4c400';
+      ctx.font = 'italic 900 220px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('03', 248, 268);
+      return new THREE.CanvasTexture(c);
+    }
+
+    // --- Renderer, Scene, IBL & Post-Processing ---
+    const container = document.getElementById('canvas-container');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x14161b);
+    scene.fog = new THREE.Fog(0x14161b, 12, 34);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(5.4, 2.0, 5.4);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.055;
+    controls.maxPolarAngle = Math.PI * 0.96;
+    controls.target.set(0, 0.65, 0);
+
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.38, 0.4, 0.85
+    );
+    composer.addPass(bloomPass);
+
+    // --- Lighting ---
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x22252a, 0.6);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xfff4d6, 2.2);
+    keyLight.position.set(7, 11, 7);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.bias = -0.0004;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x88b4ff, 1.1);
+    rimLight.position.set(-7, 5, -6);
+    scene.add(rimLight);
+
+    const underFill = new THREE.DirectionalLight(0xf4c400, 0.55);
+    underFill.position.set(0, -5, 3);
+    scene.add(underFill);
+
+    // --- Studio Floor ---
+    const asphaltTex = createAsphaltTexture();
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(22, 72),
+      new THREE.MeshStandardMaterial({
+        map: asphaltTex,
+        bumpMap: asphaltTex,
+        bumpScale: 0.015,
+        roughness: 0.38,
+        metalness: 0.18
+      })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Subtle Studio Floor Ring
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(3.2, 3.24, 96),
+      new THREE.MeshBasicMaterial({ color: 0xf4c400, transparent: true, opacity: 0.35 })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.005;
+    scene.add(ring);
+
+    // --- PBR Materials ---
+    const carbonTex = createCarbonTexture();
+    const yellowPaint = new THREE.MeshPhysicalMaterial({
+      color: 0xf4c400,
+      metalness: 0.28,
+      roughness: 0.13,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04
+    });
+
+    const blackDecal = new THREE.MeshPhysicalMaterial({
+      color: 0x141518,
+      metalness: 0.35,
+      roughness: 0.2,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.08
+    });
+
+    const carbonMat = new THREE.MeshStandardMaterial({
+      map: carbonTex,
+      bumpMap: carbonTex,
+      bumpScale: 0.008,
+      roughness: 0.36,
+      metalness: 0.62
+    });
+
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x090c10,
+      metalness: 0.1,
+      roughness: 0.04,
+      transmission: 0.42,
+      transparent: true,
+      opacity: 0.88
+    });
+
+    const drlMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xffffff,
+      emissiveIntensity: 3.2
+    });
+
+    const taillightMat = new THREE.MeshStandardMaterial({
+      color: 0xff1111,
+      emissive: 0xff1515,
+      emissiveIntensity: 3.6
+    });
+
+    const roundelMat = new THREE.MeshBasicMaterial({
+      map: createRoundelTexture(),
+      transparent: true
+    });
+
+    // --- Car Assembly ---
+    const car = new THREE.Group();
+    scene.add(car);
+
+    // Sculpted Side Profile Extrusion
+    const bodyShape = new THREE.Shape();
+    bodyShape.moveTo(-2.22, 0.22);
+    bodyShape.lineTo(2.26, 0.22);
+    bodyShape.quadraticCurveTo(2.34, 0.48, 2.12, 0.64);
+    bodyShape.quadraticCurveTo(1.55, 0.86, 0.95, 0.82);
+    bodyShape.quadraticCurveTo(0.45, 1.24, -0.35, 1.21);
+    bodyShape.quadraticCurveTo(-1.1, 0.92, -1.95, 0.86);
+    bodyShape.lineTo(-2.24, 0.72);
+    bodyShape.lineTo(-2.22, 0.22);
+
+    const extrudedBody = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(bodyShape, {
+        depth: 1.88,
+        bevelEnabled: true,
+        bevelThickness: 0.08,
+        bevelSize: 0.06,
+        bevelSegments: 4
+      }),
+      yellowPaint
+    );
+    extrudedBody.geometry.center();
+    extrudedBody.rotation.y = Math.PI / 2;
+    extrudedBody.position.set(0, 0.66, 0);
+    extrudedBody.castShadow = true;
+    extrudedBody.receiveShadow = true;
+    car.add(extrudedBody);
+
+    // Flat Carbon Underbody & Aero Floor
+    const underbody = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.08, 4.56), carbonMat);
+    underbody.position.set(0, 0.19, 0);
+    underbody.castShadow = true;
+    car.add(underbody);
+
+    // Front Carbon Splitter
+    const splitter = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.045, 0.48), carbonMat);
+    splitter.position.set(0, 0.18, 2.18);
+    car.add(splitter);
+
+    // Wrap-around Canopy Glass & Targa Roof
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.34, 1.48), glassMat);
+    canopy.position.set(0, 1.03, 0.2);
+    car.add(canopy);
+
+    const targaRoof = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.06, 0.98), blackDecal);
+    targaRoof.position.set(0, 1.21, 0.1);
+    car.add(targaRoof);
+
+    // Muscular Rear Haunches
+    [[-0.86, -1.28], [0.86, -1.28]].forEach(([x, z]) => {
+      const haunch = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.26, 1.5), yellowPaint);
+      haunch.position.set(x, 0.82, z);
+      haunch.castShadow = true;
+      car.add(haunch);
+    });
+
+    // Center Racing Stripes (Black Triple-Stripe Livery)
+    function addTripleStripe(z, y, len, rx = 0) {
+      const g = new THREE.Group();
+      const left = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, len), blackDecal);
+      left.position.x = -0.14;
+      const right = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, len), blackDecal);
+      right.position.x = 0.14;
+      const center = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.022, len), blackDecal);
+      g.add(left, right, center);
+      g.position.set(0, y, z);
+      g.rotation.x = rx;
+      car.add(g);
+    }
+    addTripleStripe(1.52, 0.87, 1.38, 0.12);   // Hood
+    addTripleStripe(0.1, 1.245, 0.98, 0);      // Roof
+    addTripleStripe(-1.92, 0.87, 0.72, -0.08); // Rear Deck
+
+    // Angled Fender Hash Decals
+    [-0.82, 0.82].forEach((side) => {
+      for (let i = 0; i < 3; i++) {
+        const hash = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.02, 0.1), blackDecal);
+        hash.position.set(side, 0.91, 1.18 + i * 0.22);
+        hash.rotation.y = side > 0 ? -0.28 : 0.28;
+        hash.rotation.x = 0.09;
+        car.add(hash);
+      }
+    });
+
+    // Side #03 Roundels
+    const rGeo = new THREE.CircleGeometry(0.23, 40);
+    const rLeft = new THREE.Mesh(rGeo, roundelMat);
+    rLeft.position.set(-1.028, 0.61, -0.32);
+    rLeft.rotation.y = -Math.PI / 2;
+    const rRight = new THREE.Mesh(rGeo, roundelMat);
+    rRight.position.set(1.028, 0.61, -0.32);
+    rRight.rotation.y = Math.PI / 2;
+    car.add(rLeft, rRight);
+
+    // Rear Engine Spine & V12 Louvers
+    const engineDeck = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 1.25), carbonMat);
+    engineDeck.position.set(0, 0.94, -1.14);
+    car.add(engineDeck);
+
+    // Front DRL Blades & Full-Width Rear Light Bar
+    [-0.72, 0.72].forEach((x) => {
+      const drl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.032, 0.05), drlMat);
+      drl.position.set(x, 0.56, 2.28);
+      car.add(drl);
+    });
+    const rearBar = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.035, 0.06), taillightMat);
+    rearBar.position.set(0, 0.76, -2.28);
+    car.add(rearBar);
+
+    // Iconic Rear Horizontal Strakes
+    for (let i = 0; i < 4; i++) {
+      const strake = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.028, 0.07), yellowPaint);
+      strake.position.set(0, 0.48 + i * 0.065, -2.28);
+      car.add(strake);
+    }
+
+    // Rear Carbon Diffuser & Vertical Fins
+    const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.16, 0.36), carbonMat);
+    diffuser.position.set(0, 0.25, -2.18);
+    car.add(diffuser);
+    [-0.68, -0.36, 0.36, 0.68].forEach((x) => {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.42), yellowPaint);
+      fin.position.set(x, 0.25, -2.2);
+      car.add(fin);
+    });
+
+    // Twin Center Exhaust Tips
+    [-0.15, 0.15].forEach((x) => {
+      const pipe = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.075, 0.14), carbonMat);
+      pipe.position.set(x, 0.4, -2.29);
+      car.add(pipe);
+    });
+
+    // Wheels, Split-5-Spoke Rims & Yellow Calipers
+    const tireGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.31, 40);
+    tireGeo.rotateZ(Math.PI / 2);
+    const rimRingGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.32, 32);
+    rimRingGeo.rotateZ(Math.PI / 2);
+    const spokeGeo = new THREE.BoxGeometry(0.33, 0.46, 0.045);
+    const caliperGeo = new THREE.BoxGeometry(0.09, 0.15, 0.11);
+
+    [
+      [-0.95, 1.38], [0.95, 1.38],
+      [-0.96, -1.35], [0.96, -1.35]
+    ].forEach(([x, z]) => {
+      const w = new THREE.Group();
+      w.add(new THREE.Mesh(tireGeo, carbonMat));
+      w.add(new THREE.Mesh(rimRingGeo, blackDecal));
+      for (let s = 0; s < 5; s++) {
+        const spoke = new THREE.Mesh(spokeGeo, blackDecal);
+        spoke.rotation.x = (s * Math.PI) / 2.5;
+        w.add(spoke);
+      }
+      const caliper = new THREE.Mesh(caliperGeo, yellowPaint);
+      caliper.position.set(x > 0 ? 0.04 : -0.04, 0.07, -0.14);
+      w.add(caliper);
+      w.position.set(x, 0.36, z);
+      w.castShadow = true;
+      car.add(w);
+    });
+
+    // --- Camera Presets & Interactive Controls ---
+    const views = {
+      hero:   { label: '3/4 Hero',     pos: [5.4, 2.0, 5.4],   target: [0, 0.65, 0] },
+      top:    { label: 'Up (Top)',     pos: [0, 8.6, 0.01],    target: [0, 0.4, 0] },
+      bottom: { label: 'Down (Under)', pos: [0, -1.8, 5.2],    target: [0, 0.45, 0] },
+      front:  { label: 'Front',        pos: [0, 1.15, 6.6],    target: [0, 0.62, 0] },
+      rear:   { label: 'Rear',         pos: [0, 1.25, -6.6],   target: [0, 0.62, 0] },
+      side:   { label: 'Side',         pos: [6.8, 1.1, 0],     target: [0, 0.62, 0] }
+    };
+
+    let targetPos = new THREE.Vector3(...views.hero.pos);
+    let targetLook = new THREE.Vector3(...views.hero.target);
+    let transitioning = false;
+    let lightsOn = true;
+    let lifted = false;
+    let matteFinish = false;
+    let autoSpin = false;
+
+    const hudCam = document.getElementById('hud-cam');
+
+    document.querySelectorAll('.btn[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.btn[data-view]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const v = views[btn.dataset.view];
+        targetPos.set(...v.pos);
+        targetLook.set(...v.target);
+        hudCam.textContent = v.label;
+        transitioning = true;
+      });
+    });
+
+    const btnLights = document.getElementById('btn-lights');
+    btnLights.addEventListener('click', () => {
+      lightsOn = !lightsOn;
+      drlMat.emissiveIntensity = lightsOn ? 3.2 : 0;
+      taillightMat.emissiveIntensity = lightsOn ? 3.6 : 0;
+      btnLights.textContent = `Lights: ${lightsOn ? 'On' : 'Off'}`;
+      btnLights.classList.toggle('active', lightsOn);
+    });
+
+    const btnLift = document.getElementById('btn-lift');
+    btnLift.addEventListener('click', () => {
+      lifted = !lifted;
+      btnLift.classList.toggle('active', lifted);
+    });
+
+    const btnFinish = document.getElementById('btn-finish');
+    btnFinish.addEventListener('click', () => {
+      matteFinish = !matteFinish;
+      yellowPaint.roughness = matteFinish ? 0.55 : 0.13;
+      yellowPaint.clearcoat = matteFinish ? 0.1 : 1.0;
+      btnFinish.textContent = `Finish: ${matteFinish ? 'Matte' : 'Gloss'}`;
+      btnFinish.classList.toggle('active', matteFinish);
+    });
+
+    const btnSpin = document.getElementById('btn-spin');
+    btnSpin.addEventListener('click', () => {
+      autoSpin = !autoSpin;
+      controls.autoRotate = autoSpin;
+      controls.autoRotateSpeed = 1.6;
+      btnSpin.classList.toggle('active', autoSpin);
+    });
+
+    controls.addEventListener('start', () => { transitioning = false; });
+
+    // --- Render Loop & FPS Counter ---
+    const fpsEl = document.getElementById('fps-counter');
+    let frames = 0;
+    let lastTime = performance.now();
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const targetY = lifted ? 1.1 : 0;
+      car.position.y = THREE.MathUtils.lerp(car.position.y, targetY, 0.08);
+
+      if (transitioning) {
+        camera.position.lerp(targetPos, 0.08);
+        controls.target.lerp(targetLook, 0.08);
+        if (camera.position.distanceTo(targetPos) < 0.03) transitioning = false;
+      }
+
+      controls.update();
+      composer.render();
+
+      frames++;
+      const now = performance.now();
+      if (now - lastTime >= 500) {
+        fpsEl.textContent = `FPS: ${Math.round((frames * 1000) / (now - lastTime))}`;
+        frames = 0;
+        lastTime = now;
+      }
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      composer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
