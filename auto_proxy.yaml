@@ -1,0 +1,676 @@
+pip install fastapi uvicorn httpx pydantic
+
+
+
+import os
+import time
+import json
+import httpx
+from typing import Any, Callable, Dict, List, Optional
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel
+
+app = FastAPI(title="Auto AI Proxy, Bridge & Connector Gateway")
+
+# ==========================================
+# 1. CONFIGURATION: Providers & Auto-Fallback
+# ==========================================
+# Add any OpenAI-compatible endpoints (local Ollama, Gemini, Groq, OpenRouter, etc.)
+PROVIDERS = [
+    {
+        "name": "ollama-local",
+        "base_url": os.getenv("OLLAMA_URL", "http://localhost:11434/v1"),
+        "api_key": "ollama",  # Local Ollama doesn't need a real key
+        "default_model": "llama3.2",
+        "cooldown_until": 0.0,
+    },
+    {
+        "name": "gemini",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "api_key": os.getenv("GEMINI_API_KEY", ""),
+        "default_model": "gemini-2.5-flash",
+        "cooldown_until": 0.0,
+    },
+    {
+        "name": "groq",
+        "base_url": "https://api.groq.com/openai/v1",
+        "api_key": os.getenv("GROQ_API_KEY", ""),
+        "default_model": "llama-3.3-70b-versatile",
+        "cooldown_until": 0.0,
+    },
+    {
+        "name": "openrouter",
+        "base_url": "https://openrouter.ai/api/v1",
+        "api_key": os.getenv("OPENROUTER_API_KEY", ""),
+        "default_model": "meta-llama/llama-3.2-3b-instruct:free",
+        "cooldown_until": 0.0,
+    },
+]
+
+COOLDOWN_SECONDS = 60  # Ban a failing provider temporarily before retrying
+
+
+# ==========================================
+# 2. CONNECTORS: Pluggable Tool Registry
+# ==========================================
+CONNECTORS: Dict[str, Callable[[Dict[str, Any]], Any]] = {}
+
+
+def register_connector(name: str):
+    """Decorator to register a new external connector/tool."""
+    def decorator(func: Callable[[Dict[str, Any]], Any]):
+        CONNECTORS[name] = func
+        return func
+    return decorator
+
+
+@register_connector("http_fetch")
+async def http_fetch_connector(params: Dict[str, Any]) -> Dict[str, Any]:
+    """Generic HTTP connector to bridge AI requests to external REST APIs."""
+    url = params.get("url")
+    method = params.get("method", "GET").upper()
+    if not url:
+        return {"error": "Missing 'url' parameter"}
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        resp = await client.request(method, url, json=params.get("body"))
+        return {"status": resp.status_code, "data": resp.text[:2000]}
+
+
+@register_connector("get_system_status")
+async def system_status_connector(params: Dict[str, Any]) -> Dict[str, Any]:
+    """Example connector returning gateway health and active providers."""
+    now = time.time()
+    return {
+        "active_providers": [
+            p["name"] for p in PROVIDERS if p["api_key"] and p["cooldown_until"] <= now
+        ],
+        "registered_connectors": list(CONNECTORS.keys()),
+    }
+
+
+# ==========================================
+# 3. BRIDGE: Format Normalization & Routing
+# ==========================================
+class ChatRequest(BaseModel):
+    model: Optional[str] = "auto"
+    messages: List[Dict[str, Any]]
+    temperature: Optional[float] = 0.7
+    stream: Optional[bool] = False
+    connector: Optional[str] = None
+    connector_params: Optional[Dict[str, Any]] = None
+
+
+def get_available_providers() -> List[Dict[str, Any]]:
+    """Returns configured providers not currently in cooldown."""
+    now = time.time()
+    return [
+        p for p in PROVIDERS
+        if p["api_key"] and p["cooldown_until"] <= now
+    ]
+
+
+async def forward_to_provider(
+    provider: Dict[str, Any], payload: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Bridges the standardized request to the target upstream provider."""
+    url = f"{provider['base_url'].rstrip('/')}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {provider['api_key']}",
+        "Content-Type": "application/json",
+    }
+
+    # Auto-map model if client asked for "auto"
+    target_payload = payload.copy()
+    if not target_payload.get("model") or target_payload["model"] == "auto":
+        target_payload["model"] = provider["default_model"]
+
+    # Remove custom gateway fields before forwarding
+    target_payload.pop("connector", None)
+    target_payload.pop("connector_params", None)
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.post(url, headers=headers, json=target_payload)
+        response.raise_for_status()
+        data = response.json()
+        # Tag which provider fulfilled the request
+        data["_gateway_meta"] = {
+            "provider": provider["name"],
+            "model_used": target_payload["model"],
+        }
+        return data
+
+
+# ==========================================
+# 4. PROXY ENDPOINTS
+# ==========================================
+@app.get("/health")
+async def health_check():
+    return {
+        "status": "online",
+        "available_providers": [p["name"] for p in get_available_providers()],
+        "connectors": list(CONNECTORS.keys()),
+    }
+
+
+@app.post("/v1/chat/completions")
+async def chat_completions(req: ChatRequest):
+    payload = req.model_dump(exclude_none=True)
+
+    # Execute a connector first if requested and inject its context into messages
+    if req.connector:
+        connector_fn = CONNECTORS.get(req.connector)
+        if not connector_fn:
+            raise HTTPException(status_code=400, detail=f"Unknown connector: {req.connector}")
+        connector_result = await connector_fn(req.connector_params or {})
+        payload["messages"].insert(
+            0,
+            {
+                "role": "system",
+                "content": f"[Connector '{req.connector}' Output]: {json.dumps(connector_result)}",
+            },
+        )
+
+    candidates = get_available_providers()
+    if not candidates:
+        raise HTTPException(
+            status_code=503,
+            detail="No available AI providers. Check API keys or wait for cooldowns.",
+        )
+
+    errors = []
+    for provider in candidates:
+        try:
+            result = await forward_to_provider(provider, payload)
+            return result
+        except Exception as exc:
+            # Mark provider temporarily unhealthy and automatically fail over
+            provider["cooldown_until"] = time.time() + COOLDOWN_SECONDS
+            errors.append({"provider": provider["name"], "error": str(exc)})
+
+    raise HTTPException(
+        status_code=502,
+        detail={"message": "All upstream providers failed", "errors": errors},
+    )
+
+
+@app.post("/v1/connectors/{connector_name}")
+async def run_connector_direct(connector_name: str, request: Request):
+    """Direct bridge endpoint to trigger any registered connector."""
+    connector_fn = CONNECTORS.get(connector_name)
+    if not connector_fn:
+        raise HTTPException(status_code=404, detail=f"Connector '{connector_name}' not found")
+    params = await request.json() if await request.body() else {}
+    return await connector_fn(params)
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
+
+
+
+export GEMINI_API_KEY="your-key-here"
+export OPENROUTER_API_KEY="your-key-here"
+python ai_gateway.py
+
+
+
+curl -X POST http://localhost:8000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "auto",
+    "connector": "get_system_status",
+    "messages": [
+      {"role": "user", "content": "Summarize the active providers and connectors."}
+    ]
+  }'
+
+
+
+pip install fastapi uvicorn httpx pydantic
+
+
+
+import asyncio
+import hashlib
+import json
+import os
+import time
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable, Dict, List, Optional
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+app = FastAPI(title="Advanced Auto AI Proxy, Bridge & Connector Gateway", version="2.0.0")
+
+
+# ==========================================
+# 1. KEY POOL & CIRCUIT BREAKER STATE
+# ==========================================
+@dataclass
+class ProviderState:
+    name: str
+    base_url: str
+    default_model: str
+    keys: List[str]
+    priority: int = 1
+    key_idx: int = 0
+    failures: int = 0
+    successes: int = 0
+    ewma_latency_ms: float = 500.0
+    circuit_open_until: float = 0.0
+    half_open_probe_inflight: bool = False
+    headers_extra: Dict[str, str] = field(default_factory=dict)
+
+    def next_key(self) -> Optional[str]:
+        if not self.keys:
+            return None
+        key = self.keys[self.key_idx % len(self.keys)]
+        self.key_idx += 1
+        return key
+
+    def can_attempt(self, now: float) -> bool:
+        if not self.keys:
+            return False
+        if now >= self.circuit_open_until:
+            return True
+        return False
+
+    def record_success(self, latency_ms: float) -> None:
+        self.successes += 1
+        self.failures = 0
+        self.circuit_open_until = 0.0
+        self.half_open_probe_inflight = False
+        self.ewma_latency_ms = 0.25 * latency_ms + 0.75 * self.ewma_latency_ms
+
+    def record_failure(self, now: float) -> None:
+        self.failures += 1
+        self.half_open_probe_inflight = False
+        # Exponential backoff capped at 5 minutes
+        backoff = min(300.0, 15.0 * (2 ** min(self.failures - 1, 4)))
+        self.circuit_open_until = now + backoff
+        self.ewma_latency_ms = min(15000.0, self.ewma_latency_ms * 1.4 + 250.0)
+
+    def score(self, now: float) -> float:
+        # Lower is better: combines priority, EWMA latency, and failure penalty
+        state_penalty = 0.0 if now >= self.circuit_open_until else 5000.0
+        return (self.priority * 400.0) + self.ewma_latency_ms + (self.failures * 350.0) + state_penalty
+
+
+def parse_keys(env_var: str, fallback: Optional[str] = None) -> List[str]:
+    raw = os.getenv(env_var, "")
+    keys = [k.strip() for k in raw.split(",") if k.strip()]
+    if not keys and fallback:
+        return [fallback]
+    return keys
+
+
+PROVIDERS: List[ProviderState] = [
+    ProviderState(
+        name="ollama-local",
+        base_url=os.getenv("OLLAMA_URL", "http://localhost:11434/v1").rstrip("/"),
+        default_model=os.getenv("OLLAMA_MODEL", "llama3.2"),
+        keys=parse_keys("OLLAMA_KEYS", fallback="ollama"),
+        priority=0,
+    ),
+    ProviderState(
+        name="gemini-compat",
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        default_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+        keys=parse_keys("GEMINI_API_KEYS") or parse_keys("GEMINI_API_KEY"),
+        priority=1,
+    ),
+    ProviderState(
+        name="openrouter-free",
+        base_url="https://openrouter.ai/api/v1",
+        default_model="openrouter/free",
+        keys=parse_keys("OPENROUTER_API_KEYS") or parse_keys("OPENROUTER_API_KEY"),
+        priority=2,
+        headers_extra={"X-Title": "Auto-AI-Gateway"},
+    ),
+]
+
+
+# ==========================================
+# 2. CACHE & SINGLEFLIGHT DEDUPLICATION
+# ==========================================
+CACHE_TTL_SECONDS = float(os.getenv("GATEWAY_CACHE_TTL", "45"))
+_cache: Dict[str, tuple[float, Dict[str, Any]]] = {}
+_inflight: Dict[str, asyncio.Future] = {}
+_lock = asyncio.Lock()
+
+
+def payload_fingerprint(payload: Dict[str, Any]) -> str:
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+# ==========================================
+# 3. CONNECTOR REGISTRY (ASYNC TOOLS)
+# ==========================================
+ConnectorFn = Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]]
+CONNECTORS: Dict[str, ConnectorFn] = {}
+CONNECTOR_SCHEMAS: Dict[str, Dict[str, Any]] = {}
+
+
+def connector(name: str, description: str, parameters: Dict[str, Any]):
+    def decorator(fn: ConnectorFn) -> ConnectorFn:
+        CONNECTORS[name] = fn
+        CONNECTOR_SCHEMAS[name] = {
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": description,
+                "parameters": parameters,
+            },
+        }
+        return fn
+    return decorator
+
+
+@connector(
+    name="http_get_json",
+    description="Fetch JSON or text from an allowlisted HTTPS endpoint.",
+    parameters={
+        "type": "object",
+        "properties": {"url": {"type": "string"}},
+        "required": ["url"],
+    },
+)
+async def http_get_json(args: Dict[str, Any]) -> Dict[str, Any]:
+    url = args.get("url", "")
+    if not url.startswith(("https://", "http://localhost", "http://127.0.0.1")):
+        return {"error": "URL blocked by gateway allowlist"}
+    async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+        r = await client.get(url)
+        return {"status": r.status_code, "body": r.text[:2500]}
+
+
+@connector(
+    name="gateway_telemetry",
+    description="Inspect provider circuit states, EWMA latency, and cache size.",
+    parameters={"type": "object", "properties": {}},
+)
+async def gateway_telemetry(_: Dict[str, Any]) -> Dict[str, Any]:
+    now = time.time()
+    return {
+        "cache_entries": len(_cache),
+        "providers": [
+            {
+                "name": p.name,
+                "keys_configured": len(p.keys),
+                "circuit_open": now < p.circuit_open_until,
+                "ewma_latency_ms": round(p.ewma_latency_ms, 1),
+                "failures": p.failures,
+                "successes": p.successes,
+            }
+            for p in PROVIDERS
+        ],
+    }
+
+
+# ==========================================
+# 4. BRIDGE MODELS & ROUTING
+# ==========================================
+class ConnectorCallSpec(BaseModel):
+    name: str
+    args: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ChatCompletionRequest(BaseModel):
+    model: Optional[str] = "auto"
+    messages: List[Dict[str, Any]]
+    temperature: Optional[float] = 0.7
+    stream: bool = False
+    max_tool_rounds: int = 3
+    auto_bind_connectors: bool = True
+    connectors: List[ConnectorCallSpec] = Field(default_factory=list)
+    bypass_cache: bool = False
+
+
+def ordered_candidates(now: float) -> List[ProviderState]:
+    active = [p for p in PROVIDERS if p.keys]
+    # Prefer closed/half-open first, then open circuits as last-resort probes
+    return sorted(active, key=lambda p: (1 if now < p.circuit_open_until else 0, p.score(now)))
+
+
+async def run_pre_connectors(specs: List[ConnectorCallSpec]) -> List[Dict[str, Any]]:
+    async def _exec(spec: ConnectorCallSpec) -> Dict[str, Any]:
+        fn = CONNECTORS.get(spec.name)
+        if not fn:
+            return {"connector": spec.name, "error": "not_found"}
+        try:
+            res = await asyncio.wait_for(fn(spec.args), timeout=12.0)
+            return {"connector": spec.name, "result": res}
+        except Exception as exc:
+            return {"connector": spec.name, "error": str(exc)}
+
+    return list(await asyncio.gather(*(_exec(s) for s in specs)))
+
+
+async def call_upstream_json(
+    provider: ProviderState, payload: Dict[str, Any]
+) -> tuple[Dict[str, Any], float]:
+    api_key = provider.next_key()
+    if not api_key:
+        raise RuntimeError("No API key available")
+
+    body = dict(payload)
+    body["stream"] = False
+    if not body.get("model") or body["model"] == "auto":
+        body["model"] = provider.default_model
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        **provider.headers_extra,
+    }
+
+    t0 = time.perf_counter()
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        resp = await client.post(f"{provider.base_url}/chat/completions", headers=headers, json=body)
+        resp.raise_for_status()
+        data = resp.json()
+    latency_ms = (time.perf_counter() - t0) * 1000.0
+    return data, latency_ms
+
+
+async def stream_upstream_sse(provider: ProviderState, payload: Dict[str, Any]):
+    api_key = provider.next_key()
+    body = dict(payload)
+    body["stream"] = True
+    if not body.get("model") or body["model"] == "auto":
+        body["model"] = provider.default_model
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        **provider.headers_extra,
+    }
+
+    t0 = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(timeout=None) as client:
+            async with client.stream(
+                "POST", f"{provider.base_url}/chat/completions", headers=headers, json=body
+            ) as resp:
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    if line:
+                        yield f"{line}\n\n"
+        provider.record_success((time.perf_counter() - t0) * 1000.0)
+    except Exception:
+        provider.record_failure(time.time())
+        raise
+
+
+# ==========================================
+# 5. ENDPOINTS
+# ==========================================
+@app.get("/v1/telemetry")
+async def telemetry():
+    return await gateway_telemetry({})
+
+
+@app.post("/v1/chat/completions")
+async def chat_completions(req: ChatCompletionRequest):
+    messages = list(req.messages)
+
+    # 1) Pre-flight parallel connectors (context bridging)
+    if req.connectors:
+        ctx = await run_pre_connectors(req.connectors)
+        messages.insert(
+            0,
+            {
+                "role": "system",
+                "content": f"[Gateway Connector Context]: {json.dumps(ctx)}",
+            },
+        )
+
+    base_payload: Dict[str, Any] = {
+        "model": req.model,
+        "messages": messages,
+        "temperature": req.temperature,
+    }
+    if req.auto_bind_connectors and CONNECTOR_SCHEMAS:
+        base_payload["tools"] = list(CONNECTOR_SCHEMAS.values())
+        base_payload["tool_choice"] = "auto"
+
+    # 2) Cache & singleflight check (non-streaming)
+    cache_key = payload_fingerprint(base_payload)
+    now = time.time()
+    if not req.stream and not req.bypass_cache:
+        cached = _cache.get(cache_key)
+        if cached and cached[0] > now:
+            return JSONResponse(
+                content=cached[1],
+                headers={"X-Gateway-Cache": "HIT"},
+            )
+
+        async with _lock:
+            existing = _inflight.get(cache_key)
+            if existing is not None:
+                shared = await asyncio.shield(existing)
+                return JSONResponse(content=shared, headers={"X-Gateway-Cache": "COALESCED"})
+            loop = asyncio.get_running_loop()
+            fut: asyncio.Future = loop.create_future()
+            _inflight[cache_key] = fut
+
+    # 3) Streaming bridge path (failover before first byte)
+    if req.stream:
+        candidates = ordered_candidates(time.time())
+        errors = []
+        for provider in candidates:
+            try:
+                gen = stream_upstream_sse(provider, base_payload)
+                first_chunk = await gen.__anext__()
+
+                async def _event_stream(first: str, rest):
+                    yield first
+                    async for chunk in rest:
+                        yield chunk
+
+                return StreamingResponse(
+                    _event_stream(first_chunk, gen),
+                    media_type="text/event-stream",
+                    headers={"X-Gateway-Provider": provider.name},
+                )
+            except Exception as exc:
+                provider.record_failure(time.time())
+                errors.append({"provider": provider.name, "error": str(exc)})
+        raise HTTPException(status_code=502, detail={"message": "Stream failover exhausted", "errors": errors})
+
+    # 4) Agentic tool-calling connector loop + adaptive failover
+    try:
+        current_payload = dict(base_payload)
+        last_provider_name = ""
+        last_latency_ms = 0.0
+
+        for _ in range(req.max_tool_rounds + 1):
+            candidates = ordered_candidates(time.time())
+            response_data = None
+            errors = []
+
+            for provider in candidates:
+                try:
+                    response_data, latency_ms = await call_upstream_json(provider, current_payload)
+                    provider.record_success(latency_ms)
+                    last_provider_name = provider.name
+                    last_latency_ms = latency_ms
+                    break
+                except Exception as exc:
+                    provider.record_failure(time.time())
+                    errors.append({"provider": provider.name, "error": str(exc)})
+
+            if response_data is None:
+                raise HTTPException(status_code=502, detail={"message": "All providers failed", "errors": errors})
+
+            choice = (response_data.get("choices") or [{}])[0]
+            msg = choice.get("message") or {}
+            tool_calls = msg.get("tool_calls") or []
+            if not tool_calls:
+                response_data["_gateway"] = {
+                    "provider": last_provider_name,
+                    "latency_ms": round(last_latency_ms, 1),
+                }
+                _cache[cache_key] = (time.time() + CACHE_TTL_SECONDS, response_data)
+                if cache_key in _inflight and not _inflight[cache_key].done():
+                    _inflight[cache_key].set_result(response_data)
+                return JSONResponse(
+                    content=response_data,
+                    headers={
+                        "X-Gateway-Provider": last_provider_name,
+                        "X-Gateway-Latency-Ms": f"{last_latency_ms:.1f}",
+                        "X-Gateway-Cache": "MISS",
+                    },
+                )
+
+            # Bridge native tool calls into registered async connectors
+            current_payload["messages"].append(msg)
+            specs = []
+            for tc in tool_calls:
+                fn = tc.get("function") or {}
+                try:
+                    parsed_args = json.loads(fn.get("arguments") or "{}")
+                except json.JSONDecodeError:
+                    parsed_args = {}
+                specs.append(ConnectorCallSpec(name=fn.get("name", ""), args=parsed_args))
+
+            results = await run_pre_connectors(specs)
+            for tc, item in zip(tool_calls, results):
+                current_payload["messages"].append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc.get("id", ""),
+                        "content": json.dumps(item.get("result", item)),
+                    }
+                )
+
+        raise HTTPException(status_code=409, detail="Max connector tool rounds exceeded")
+    finally:
+        async with _lock:
+            fut = _inflight.pop(cache_key, None)
+            if fut and not fut.done():
+                fut.set_exception(RuntimeError("Gateway request aborted"))
+
+
+@app.post("/v1/connectors/{name}/invoke")
+async def invoke_connector(name: str, request: Request):
+    fn = CONNECTORS.get(name)
+    if not fn:
+        raise HTTPException(status_code=404, detail="Connector not found")
+    args = await request.json() if await request.body() else {}
+    return await fn(args)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=8000)
+
+
+
+pip install fastapi uvicorn httpx pydantic redis prometheus-client
